@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10130f">
+    <title>Laser Chess — Experiments</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/leaderboard.css">
+    <link rel="stylesheet" href="/runs.css">
+    <script src="/account.js" defer></script>
+    <script src="/leaderboard-model.js" defer></script>
+    <script src="/setup-form.js" defer></script>
+    <script src="/runs.js" defer></script>
+  </head>
+  <body>
+    <main class="shell" data-kind="experiment">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Laser Chess home">
+          <span class="brand-mark" aria-hidden="true">⌁</span>
+          <span>LASER<span class="brand-light">CHESS</span></span>
+        </a>
+        <span><a class="button button-outline link-button" href="/tournaments">Tournaments</a> <a class="button button-outline link-button" href="/leaderboard">Leaderboard</a> <a class="button button-outline link-button" href="/">← Back to games</a></span>
+      </header>
+
+      <section class="lb-intro">
+        <div class="eyebrow">ENGINE LAB</div>
+        <h1>Experiments</h1>
+        <p>Which evaluator settings play best? Stage 1 is a round robin of a random engine, a greedy engine and alpha-beta engines with extreme and random evaluator settings; stage 2 is a longer round robin of the best on new openings. A full run takes hours. A stopped experiment can be resumed where it stopped.</p>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <section id="detail" class="lb-card run-detail" aria-labelledby="detail-title" hidden>
+        <div class="lb-card-head">
+          <div>
+            <a class="run-back" href="/experiments">← All experiments</a>
+            <h2 id="detail-title"></h2>
+            <p id="detail-summary" class="lb-note"></p>
+          </div>
+          <div class="run-actions">
+            <a id="detail-leaderboard" class="button button-outline link-button" href="/leaderboard">On the leaderboard</a>
+            <button id="detail-resume" class="button button-primary" type="button" hidden>Resume</button>
+            <button id="detail-stop" class="button button-outline danger" type="button" hidden>Stop</button>
+          </div>
+        </div>
+        <div id="detail-progress" class="run-progress-list"></div>
+        <dl id="detail-settings" class="facts run-settings"></dl>
+        <div id="detail-standings"></div>
+        <h3 class="run-subhead">Latest games</h3>
+        <div class="lb-scroll" tabindex="0" role="region" aria-label="Latest games">
+          <table class="lb-table">
+            <thead><tr><th scope="col">Stage</th><th scope="col">First to move</th><th scope="col">Second</th><th scope="col">Result</th><th scope="col">Ending</th><th scope="col" class="number">Turns</th><th scope="col" class="number">Time</th><th scope="col">Finished</th></tr></thead>
+            <tbody id="detail-recent"></tbody>
+          </table>
+        </div>
+        <details id="detail-report-box" class="run-text" hidden><summary>Report</summary><pre id="detail-report"></pre></details>
+        <details id="detail-output-box" class="run-text" hidden><summary>Output</summary><pre id="detail-output"></pre></details>
+      </section>
+
+      <div id="overview">
+        <section class="lb-card" aria-labelledby="new-title">
+          <h2 id="new-title">New experiment</h2>
+          <form id="new-run" class="run-form">
+            <label class="lb-toggle run-quick"><input name="quick" type="checkbox"> Quick check: a tiny run at depth 1 that saves no engines and no results (always named <code>quick</code>, replacing the last one)</label>
+            <div class="run-grid">
+            <label class="run-field"><span class="panel-label">NAME</span><input name="name" type="text" value="" maxlength="60" pattern="[A-Za-z0-9._\-]{1,60}" placeholder="main" autocomplete="off"><small>a folder under experiments/</small></label>
+            <label class="run-field"><span class="panel-label">BOARD</span><select name="board" id="board-select"></select></label>
+            <label class="run-field"><span class="panel-label">SEARCH DEPTH</span><input name="depth" type="number" value="" min="1" max="8" required></label>
+            <label class="run-field"><span class="panel-label">GAMES AT ONCE</span><input name="jobs" type="number" value="" min="1" required></label>
+            <label class="run-field"><span class="panel-label">STAGE 1 OPENINGS</span><input name="openings" type="number" value="" min="1" max="100" required><small>everyone plays everyone</small></label>
+            <label class="run-field"><span class="panel-label">FINALISTS</span><input name="finalists" type="number" value="" min="2" max="40" required></label>
+            <label class="run-field"><span class="panel-label">FINAL OPENINGS</span><input name="final_openings" type="number" value="" min="1" max="1000" required></label>
+            <label class="run-field"><span class="panel-label">RANDOM SAMPLES</span><input name="samples" type="number" value="" min="1" max="100" required><small>engines with random settings</small></label>
+            <label class="run-field"><span class="panel-label">SEED</span><input name="seed" type="number" value="1" min="0" max="4294967295" required></label>
+            </div>
+            <label class="lb-toggle"><input name="submit" type="checkbox" checked> Send results to the leaderboard as games finish</label>
+            <div class="run-form-footer">
+              <p id="plan" class="lb-note"></p>
+              <button id="start" class="button button-primary" type="submit">Start experiment ↗</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="lb-card" aria-labelledby="list-title">
+          <h2 id="list-title">Experiments</h2>
+          <p id="list-empty" class="lb-note" hidden>None yet. Start one above, or from the project folder with <code>python3 -m laserchess.experiment</code>.</p>
+          <div class="lb-scroll" tabindex="0" role="region" aria-labelledby="list-title">
+            <table class="lb-table run-list">
+              <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Progress</th><th scope="col">Engines</th><th scope="col">Board</th><th scope="col">Started</th><th scope="col"></th></tr></thead>
+              <tbody id="runs"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <footer class="footer"><span>LASER CHESS</span><span>Runs keep going when you leave this page</span></footer>
+    </main>
+  </body>
+</html>

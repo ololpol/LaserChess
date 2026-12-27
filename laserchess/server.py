@@ -16,7 +16,8 @@ from threading import Lock, RLock, Thread
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import leaderboard, matches, saved_boards, saved_engines
+from . import accounts, elo, leaderboard, matches, runs, saved_boards, saved_engines
+from .accounts import AccountError, LoginFailed, account_key
 from .engine import Game, GameError, default_setup
 from .engines import Engine, EngineError, create_engine, list_engines, list_evaluators
 from .engines.base import EngineTimeout, move_timeout
@@ -30,6 +31,7 @@ GAMES: dict[str, "GameSession"] = {}  # the games in use; STORE has all of them
 GAMES_LOCK = RLock()
 STORE = GameStore()  # in memory until serve() opens the file
 QUEUE: Path | None = None  # where tournaments leave results while no server is running
+SERVER_URL: str | None = None  # this server's address, for the tournaments and experiments it starts
 QUEUE_LOCK = Lock()
 STATS_LOCK = Lock()
 STATS_CACHE: dict[tuple, dict[str, Any]] = {}
@@ -41,6 +43,14 @@ MAX_BOARD_NAME = 100
 
 class WriteRefused(Exception):
     """A request to change saved files that may not come from this app's own page."""
+
+
+class NotAllowed(GameError):
+    """The request is for a side that belongs to another player's account."""
+
+
+def same_account(name: str | None, account: dict[str, str] | None) -> bool:
+    return bool(name and account and account_key(name) == account_key(account["name"]))
 
 
 def submit_match(body: Any) -> tuple[str, bool]:
@@ -72,19 +82,19 @@ def match_stats(query: dict[str, list[str]]) -> dict[str, Any]:
     collect_queued_matches()
     wanted = {key: query.get(key, [None])[0] for key in ("board", "source", "run")}
     with STATS_LOCK:
-        version = f"{STORE.matches_version()}-{saved_engines.version()}"
+        version = f"{STORE.matches_version()}-{saved_engines.version()}-{STORE.accounts_version()}"
         if query.get("since") == [version]:
             return {"unchanged": True, "version": version, "now": time.time()}
         key = (version, *wanted.values())
         if key not in STATS_CACHE:
             if len(STATS_CACHE) >= 32 or any(cached[0] != version for cached in STATS_CACHE):
                 STATS_CACHE.clear()
-            known = matches.catalogue(saved_engines.list_saved())
+            known = matches.catalogue(saved_engines.list_saved(), STORE.accounts())
             names = {entry["id"]: entry["name"] for entry in known["engines"]}
             played, engines = STORE.load_matches()
-            # Only saved engines are ranked. Other matches stay stored, and count again if their engine is saved.
+            # Only saved engines and accounts are ranked. Other matches stay stored, and count again if their engine is saved.
             played = [match for match in played if all(side["id"] in names for side in match["engines"])]
-            board = leaderboard.compute(played, engines, known["engines"], **wanted)
+            board = leaderboard.compute(played, engines, known["engines"], **wanted, elo_ratings=STORE.load_ratings())
             for row in board["engines"]:
                 row["name"] = names[row["id"]]
             STATS_CACHE[key] = {
@@ -124,7 +134,8 @@ class GameChanged(Exception):
 class GameSession:
     """A game plus who controls each side.
 
-    ``controllers`` maps every player to ``{"type": "human"}`` or
+    ``controllers`` maps every player to ``{"type": "human"}`` (plus ``account``
+    when a logged-in player sits there, and only they may then move for it) or
     ``{"type": "engine", "engine": type, "options": {...}}``, plus ``name`` when
     it is a saved engine (the settings are copied, so the game keeps them even if
     that engine is deleted). Engine instances
@@ -146,7 +157,7 @@ class GameSession:
     board: str = "Custom board"
     created: float = field(default_factory=time.time)
     # The leaderboard match this game is producing. Only a game played from start
-    # to end by the same two engines, without undo, counts.
+    # to end by the same two engines or accounts, without undo or hints, counts.
     match: dict[str, Any] = field(default_factory=lambda: {"eligible": True, "sides": {}, "outcome": None})
     #: ``{"player", "message"}`` while an engine that failed to move is waiting for the user.
     engine_error: dict[str, str] | None = None
@@ -169,8 +180,64 @@ class GameSession:
             "revision": self.revision,
             "version": self.version,
             "match_outcome": self.match["outcome"],
+            "rated": self.rated(),
+            "rating_stakes": self.rating_stakes(),
             "engine_error": self.engine_error,
         }
+
+    def rating_stakes(self) -> dict[str, dict[str, Any]] | None:
+        """For a rated game under way: each side's rating now, and how it would change on each result.
+
+        Uses the same rules as when the result is recorded (see ``elo``), with
+        the ratings as they are now; other games finishing first can shift them.
+        """
+        if self.game.game_over or not self.rated():
+            return None
+        line_up = self.line_up()
+        if line_up is None:
+            return None
+        players = self.game.players
+        ids = [
+            accounts.participant_id(who["account"]) if "account" in who
+            else matches.engine_id(who["engine"], who["options"], who["version"])
+            for who in (line_up[player] for player in players)
+        ]
+        if ids[0] == ids[1]:
+            return None  # an engine against itself is not rated
+        try:
+            current = STORE.ratings_of(ids)
+        except StoreError:
+            return None
+        stakes = {}
+        for seat, player in enumerate(players):
+            before = current.get(ids[seat], {"rating": elo.BASE_RATING, "games": 0})
+            changes = {}
+            for result, winner in (("win", seat), ("draw", None), ("loss", 1 - seat)):
+                after = elo.updates({"engines": [{"id": ids[0]}, {"id": ids[1]}], "winner": winner}, current)
+                changes[result] = round(after[ids[seat]]["rating"] - before["rating"], 1)
+            stakes[player] = {"rating": round(before["rating"], 1), "rated_games": int(before["games"]),
+                              "provisional": before["games"] < elo.NEW_GAMES, **changes}
+        return stakes
+
+    def rateable(self) -> bool:
+        """Whether the sides are ones the leaderboard rates: two engines or logged-in players."""
+        controllers = [self.controllers[player] for player in self.game.players]
+        if len(controllers) != 2:
+            return False
+        if not all(c["type"] == "engine" or c.get("account") for c in controllers):
+            return False
+        names = [account_key(c["account"]) for c in controllers if c["type"] == "human"]
+        return len(set(names)) == len(names)  # one account on both sides proves nothing
+
+    def rated(self) -> bool:
+        """Whether this game will still count on the leaderboard if it is played to the end."""
+        return self.match["eligible"] and self.rateable()
+
+    def mark_assisted(self) -> None:
+        """An engine helped a player (a hint), so the result says nothing about the player."""
+        if self.match["eligible"]:
+            self.match["eligible"] = False
+            self._changed(stale=False)
 
     def view(self) -> dict[str, Any]:
         """Everything the web page draws, taken at one moment."""
@@ -317,7 +384,8 @@ class GameSession:
         if not sides:
             for name, who in line_up.items():
                 sides[name] = {"who": who, "performance": matches.empty_performance()}
-        matches.add_move(sides[mover]["performance"], seconds, stats)
+        if "account" not in sides[mover]["who"]:
+            matches.add_move(sides[mover]["performance"], seconds, stats)
 
         game = self.game
         if game.game_over:
@@ -348,7 +416,7 @@ class GameSession:
                 game_id=game.id,
             )
             report["board"]["name"] = self.board
-            finished = matches.normalise_match(report)
+            finished = matches.normalise_match(report, allow_accounts=True)
         except GameError as error:
             LOG.warning("Game %s is not recorded as a match: %s", game.id, error)
             return None
@@ -356,18 +424,26 @@ class GameSession:
         return finished
 
     def line_up(self) -> dict[str, dict[str, Any]] | None:
-        """Who is playing each side, if two working engines control the game."""
+        """Who is playing each side, if working engines or logged-in players control the game."""
         players = self.game.players
-        if len(players) != 2 or not all(player in self.engines for player in players):
+        if not self.rateable():
             return None
-        try:
-            line_up = {player: matches.participant(self.engines[player]) for player in players}
-        except Exception:
-            LOG.exception("Cannot identify the engines, so this game will not count as a match")
-            return None
-        for player, who in line_up.items():
-            if self.engines[player].label:
-                who["label"] = self.engines[player].label
+        line_up = {}
+        for player in players:
+            controller = self.controllers[player]
+            if controller["type"] == "human":
+                line_up[player] = {"account": controller["account"]}
+                continue
+            engine = self.engines.get(player)
+            if engine is None:
+                return None
+            try:
+                line_up[player] = matches.participant(engine)
+            except Exception:
+                LOG.exception("Cannot identify the engines, so this game will not count as a match")
+                return None
+            if engine.label:
+                line_up[player]["label"] = engine.label
         return line_up
 
     def fail_engine(self, player: str, message: str) -> None:
@@ -394,8 +470,7 @@ class GameSession:
         player = self.engine_error["player"]
         finished = None
         match, players = self.match, self.game.players
-        both_engines = all(self.controllers[name]["type"] == "engine" for name in players)
-        if match["eligible"] and len(players) == 2 and both_engines:
+        if match["eligible"] and self.rateable():
             sides = match["sides"]
             # An engine that cannot be created any more is known from its earlier moves.
             line_up = self.line_up() or {name: sides[name]["who"] for name in sides}
@@ -473,17 +548,26 @@ class GameSession:
         self._changed()
         return count
 
-    def set_controllers(self, raw_controllers: Any) -> None:
-        """Change who plays some sides; unlisted sides and unchanged engines are left alone."""
+    def set_controllers(self, raw_controllers: Any, account: dict[str, str] | None = None) -> None:
+        """Change who plays some sides; unlisted sides and unchanged engines are left alone.
+
+        ``account`` is who asks: a side held by an account can only be given up by that account.
+        """
         if not isinstance(raw_controllers, dict) or not raw_controllers:
             raise GameError("controllers must be a non-empty object mapping player names to controllers.")
-        controllers, engines = resolve_controllers(self.game, raw_controllers)
+        controllers, engines = resolve_controllers(self.game, raw_controllers, account)
         changed = [
             player
             for player in controllers
             # An engine that could not be restored counts as changed, so it can be replaced.
             if controllers[player] != self.controllers[player] or (player in engines and player not in self.engines)
         ]
+        for player in changed:
+            holder = self.controllers[player].get("account")
+            if holder and not same_account(holder, account):
+                raise NotAllowed(f"{player} is played by {holder}; only they can hand it over.")
+        if changed and self.match["sides"]:
+            self.match["eligible"] = False  # someone else plays on from here
         if self.engine_error and self.engine_error["player"] in changed:
             self.engine_error = None
         for player in changed:
@@ -511,21 +595,24 @@ class GameSession:
             self._changed(stale=pause_changed)
 
 
-def create_session(game: Game, raw_controllers: Any) -> GameSession:
+def create_session(game: Game, raw_controllers: Any, account: dict[str, str] | None = None) -> GameSession:
     """Validate a ``controllers`` request value; unspecified players are human."""
     if raw_controllers is None:
         raw_controllers = {}
     if not isinstance(raw_controllers, dict):
         raise GameError("controllers must be an object mapping player names to controllers.")
-    controllers, engines = resolve_controllers(game, raw_controllers)
+    controllers, engines = resolve_controllers(game, raw_controllers, account)
     everyone = {player: controllers.get(player, {"type": "human"}) for player in game.players}
     return GameSession(game, everyone, engines)
 
 
 def resolve_controllers(
-    game: Game, raw_controllers: dict[str, Any]
+    game: Game, raw_controllers: dict[str, Any], account: dict[str, str] | None = None
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Engine]]:
-    """Validate the listed controllers and create their engines."""
+    """Validate the listed controllers and create their engines.
+
+    A human side may name an ``account``, but only the account of ``account``, the one asking.
+    """
     unknown = set(raw_controllers) - set(game.players)
     if unknown:
         raise GameError(f"controllers names unknown player(s): {', '.join(sorted(map(str, unknown)))}.")
@@ -536,6 +623,12 @@ def resolve_controllers(
             raise GameError(f"Controller for {player!r} must have type 'human' or 'engine'.")
         if spec["type"] == "human":
             controllers[player] = {"type": "human"}
+            if spec.get("account") is not None:
+                if account is None:
+                    raise NotAllowed("Log in to play a side as your account.")
+                if not isinstance(spec["account"], str) or not same_account(spec["account"], account):
+                    raise NotAllowed("You can only put your own account on a side.")
+                controllers[player]["account"] = account["name"]
             continue
         engine = requested_engine(spec)
         if not engine.supports(game):
@@ -578,6 +671,13 @@ def requested_engine(spec: dict[str, Any]) -> Engine:
     if "engine" in spec or "options" in spec:
         raise EngineError("Send either name, or engine and options, not both.")
     return saved_engines.build(saved_engines.get(spec["name"]))
+
+
+def check_seat(session: GameSession, player: str, account: dict[str, str] | None) -> None:
+    """Refuse to move for a side that another account holds."""
+    holder = session.controllers[player].get("account")
+    if holder and not same_account(holder, account):
+        raise NotAllowed(f"It is {holder}'s turn; log in as {holder} to move.")
 
 
 def find_session(game_id: str) -> GameSession | None:
@@ -646,6 +746,55 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             raise WriteRefused("Send application/json to change saved data.")
 
+    def _login_token(self) -> str | None:
+        """The login token in ``Authorization: Bearer <token>``.
+
+        Not a cookie: a browser shares cookies between its tabs, while each tab
+        here keeps its own login, so two tabs can play as two accounts.
+        """
+        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
+        return token.strip() or None if scheme.lower() == "bearer" else None
+
+    def _account(self) -> dict[str, str] | None:
+        """The logged-in account making this request, if any.
+
+        Other sites cannot act for an account: the token is only in this
+        origin's page storage, and browsers do not send an Authorization
+        header across sites without a permission request this server never grants.
+        """
+        return accounts.logged_in(STORE, self._login_token())
+
+    def _account_request(self, action: str) -> None:
+        """Register, log in or log out."""
+        body = self._body()  # read it even if refused, or the client may not get the response
+        try:
+            self._check_may_write()
+            if action == "logout":
+                accounts.end_login(STORE, self._login_token())
+                self._send(200, {"account": None})
+                return
+            if action == "register":
+                account = accounts.register(STORE, body.get("name"), body.get("password"))
+            elif action == "new-tab":
+                # A separate login for the same account, so each tab can log out on its own.
+                account = self._account()
+                if account is None:
+                    raise LoginFailed("This login has ended. Log in again.")
+            else:
+                account = accounts.authenticate(STORE, body.get("name"), body.get("password"))
+            token, seconds = accounts.start_login(STORE, account["name"])
+            reply = {"account": account, "token": token, "expires_in": seconds}
+            self._send(201 if action in ("register", "new-tab") else 200, reply)
+        except WriteRefused as error:
+            self._send(403, {"error": str(error)})
+        except LoginFailed as error:
+            self._send(401, {"error": str(error)})
+        except AccountError as error:
+            self._send(409 if "taken" in str(error) else 400, {"error": str(error)})
+        except StoreError as error:
+            LOG.error("%s", error)
+            self._send(500, {"error": str(error)})
+
     def _route(self) -> tuple[str, str | None]:
         parts = [unquote(part) for part in urlsplit(self.path).path.split("/") if part]
         if len(parts) < 2 or parts[0] != "games":
@@ -659,6 +808,7 @@ class Handler(BaseHTTPRequestHandler):
             "/index.html": "index.html",
             "/editor": "editor.html",
             "/app.js": "app.js",
+            "/account.js": "account.js",
             "/panels.js": "panels.js",
             "/pieces.js": "pieces.js",
             "/setup-form.js": "setup-form.js",
@@ -669,6 +819,10 @@ class Handler(BaseHTTPRequestHandler):
             "/engine-builder": "engines.html",
             "/engines.js": "engines.js",
             "/leaderboard": "leaderboard.html",
+            "/tournaments": "tournaments.html",
+            "/experiments": "experiments.html",
+            "/runs.js": "runs.js",
+            "/runs.css": "runs.css",
             "/leaderboard.js": "leaderboard.js",
             "/leaderboard-model.js": "leaderboard-model.js",
             "/leaderboard.css": "leaderboard.css",
@@ -709,7 +863,13 @@ class Handler(BaseHTTPRequestHandler):
         if path.rstrip("/") == "/default-setup":
             self._send(200, {"setup": default_setup()})
             return
+        if path.startswith("/runs/"):
+            self._runs_get([unquote(part) for part in path.split("/") if part][1:])
+            return
         try:
+            if path.rstrip("/") == "/account":
+                self._send(200, {"account": self._account()})
+                return
             if path.rstrip("/") == "/matches":
                 self._send(200, {"matches": STORE.count_matches()})
                 return
@@ -773,7 +933,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     setup = body.get("setup", default_setup())
                 game = Game(setup)
-                session = create_session(game, body.get("controllers"))
+                session = create_session(game, body.get("controllers"), self._account())
                 session.board = board
                 with GAMES_LOCK:
                     session.save()
@@ -781,6 +941,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(201, session.state())
                 return
 
+            if path.startswith("/runs/"):
+                self._runs_post([unquote(part) for part in path.split("/") if part][1:])
+                return
+            if path in ("/account/register", "/account/login", "/account/logout", "/account/new-tab"):
+                self._account_request(path.rsplit("/", 1)[1])
+                return
             if path == "/setups":
                 self._save_board()
                 return
@@ -792,6 +958,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._check_may_write()
                 identifier, added = submit_match(body)
                 self._send(201 if added else 200, {"id": identifier, "recorded": added})
+                return
+            if path == "/ratings/recompute":
+                self._body()
+                self._check_may_write()
+                self._send(200, STORE.recompute_ratings())
                 return
             if path == "/setups/check":
                 self._send(200, check_setup(self._body().get("setup")))
@@ -805,6 +976,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, {"error": "Unknown endpoint."})
                 return
             body = self._body()
+            account = self._account()
             with GAMES_LOCK:
                 session = find_session(game_id)
                 if session is None:
@@ -813,10 +985,13 @@ class Handler(BaseHTTPRequestHandler):
                 session.check_revision(body)
                 body.pop("revision", None)
                 if subresource == "undo":
+                    seated = [c["account"] for c in session.controllers.values() if c.get("account")]
+                    if seated and not any(same_account(name, account) for name in seated):
+                        raise NotAllowed(f"Only {' or '.join(seated)} can take back moves in this game.")
                     undone = session.undo(body.get("count"))
                     result = {"undone": undone, "state": session.state()}
                 elif subresource == "controllers":
-                    session.set_controllers(body.get("controllers"))
+                    session.set_controllers(body.get("controllers"), account)
                     result = {"state": session.state()}
                 elif subresource == "forfeit":
                     session.forfeit_engine()
@@ -828,17 +1003,57 @@ class Handler(BaseHTTPRequestHandler):
                     player = session.game.current_player
                     if session.controllers[player]["type"] == "engine":
                         raise GameError(f"{player} is controlled by an engine; use engine-move.")
-                    result = session.play(body)
+                    check_seat(session, player, account)
+                    result = session.play(body, line_up=session.line_up())
             self._send(200, result)
         except GameChanged as error:
             self._send(409, {"error": str(error)})
-        except WriteRefused as error:
+        except (WriteRefused, NotAllowed) as error:
             self._send(403, {"error": str(error)})
         except StoreError as error:
             LOG.error("%s", error)
             self._send(500, {"error": str(error)})
         except GameError as error:
             self._send(400, {"error": str(error)})
+
+    def _runs_get(self, parts: list[str]) -> None:
+        """GET /runs/<kind>: the runs and what a new one can be; GET /runs/<kind>/<id>: one run."""
+        try:
+            if len(parts) == 1:
+                self._send(200, {"runs": runs.list_runs(parts[0]), "options": runs.options(parts[0]), "now": time.time()})
+            elif len(parts) == 2:
+                self._send(200, {**runs.detail(*parts), "now": time.time()})
+            else:
+                self._send(404, {"error": "Unknown endpoint."})
+        except runs.RunError as error:
+            self._send(404, {"error": str(error)})
+
+    def _runs_post(self, parts: list[str]) -> None:
+        """Start (POST /runs/<kind>), stop or resume (POST /runs/<kind>/<id>/stop or /resume) a run.
+
+        These start and stop processes, so they get the same protection as changing saved files.
+        """
+        body = self._body()  # read it even if refused, or the client may not get the response
+        try:
+            self._check_may_write()
+            if len(parts) == 1 and parts[0] == "tournament":
+                self._send(201, runs.start_tournament(body, SERVER_URL))
+            elif len(parts) == 1 and parts[0] == "experiment":
+                self._send(201, runs.start_experiment(body, SERVER_URL))
+            elif len(parts) == 3 and parts[2] == "stop":
+                runs.stop(parts[0], parts[1])
+                self._send(200, {"stopping": parts[1]})
+            elif len(parts) == 3 and parts[2] == "resume" and parts[0] == "experiment":
+                self._send(201, runs.resume_experiment(parts[1], body, SERVER_URL))
+            else:
+                self._send(404, {"error": "Unknown endpoint."})
+        except WriteRefused as error:
+            self._send(403, {"error": str(error)})
+        except runs.RunConflict as error:
+            self._send(409, {"error": str(error)})
+        except OSError:
+            LOG.exception("Unable to start or stop a run")
+            self._send(500, {"error": "The run could not be started or stopped; see the server's output."})
 
     def _save_board(self) -> None:
         body = self._body()  # read it even if refused, or the client may not get the response
@@ -921,12 +1136,18 @@ class Handler(BaseHTTPRequestHandler):
         apply = body.get("apply", True)
         if type(apply) is not bool:
             raise GameError("apply must be a boolean.")
+        account = self._account()
         with GAMES_LOCK:
             session = find_session(game_id)
             if session is None:
                 self._send(404, {"error": "Game not found."})
                 return
             session.check_revision(body)
+            holder = session.controllers[session.game.current_player].get("account")
+            if apply:
+                check_seat(session, session.game.current_player, account)
+            elif same_account(holder, account):
+                session.mark_assisted()  # a hint for the player on move
             revision = session.revision
             snapshot = session.game.copy()
             configured = session.engines.get(snapshot.current_player)
@@ -1004,18 +1225,21 @@ def serve(host: str = "127.0.0.1", port: int = 8000, games_path: Path | str = DE
 
     Raises StoreBusy if another server is using that file.
     """
-    global STORE, QUEUE
+    global STORE, QUEUE, SERVER_URL
     logging.basicConfig(level=logging.INFO)
     with ThreadingHTTPServer((host, port), Handler) as server:
         store = GameStore(games_path)
         with GAMES_LOCK:
             STORE = store
             QUEUE = None if games_path == MEMORY else Path(games_path).parent / QUEUE_NAME
+            if games_path != MEMORY:
+                runs.LOGS_DIR = Path(games_path).parent / "run_logs"
             GAMES.clear()
         matches.catalogue()  # fingerprint the engines' code as loaded, before anyone edits the files
         collect_queued_matches()
         url = f"http://{host}:{server.server_address[1]}"
         store.announce(url)
+        SERVER_URL = url
         LOG.info("Listening on %s (%d saved games in %s)", url, len(store.summaries()), games_path)
         try:
             server.serve_forever()

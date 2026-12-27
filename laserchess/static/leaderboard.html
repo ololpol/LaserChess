@@ -4,9 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#10130f">
-    <title>Laser Chess — Engine leaderboard</title>
+    <title>Laser Chess — Leaderboard</title>
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/leaderboard.css">
+    <script src="/account.js" defer></script>
     <script src="/leaderboard-model.js" defer></script>
     <script src="/leaderboard.js" defer></script>
   </head>
@@ -17,13 +18,13 @@
           <span class="brand-mark" aria-hidden="true">⌁</span>
           <span>LASER<span class="brand-light">CHESS</span></span>
         </a>
-        <span><a class="button button-outline link-button" href="/engine-builder">Engines</a> <a class="button button-outline link-button" href="/">← Back to games</a></span>
+        <span><a class="button button-outline link-button" href="/tournaments">Tournaments</a> <a class="button button-outline link-button" href="/engine-builder">Engines</a> <a class="button button-outline link-button" href="/">← Back to games</a></span>
       </header>
 
       <section class="lb-intro">
         <div class="eyebrow">ENGINE LAB</div>
-        <h1>Engine leaderboard</h1>
-        <p>Results of your saved engines from games on this server and from tournaments. Changing an engine's code starts its record afresh.</p>
+        <h1>Leaderboard</h1>
+        <p>Results of your saved engines and of players' accounts, from games on this server and from tournaments. Players and engines are rated together, and each match moves both ratings, as in rated chess. Changing an engine's code starts its record afresh.</p>
       </section>
 
       <section class="lb-filters" aria-label="Filters">
@@ -32,6 +33,7 @@
         <label><span class="panel-label">SOURCE</span><select id="filter-source"><option value="">All sources</option></select></label>
         <button id="clear-filters" class="button button-outline" type="button" hidden>Clear filters</button>
         <button id="delete-run" class="button button-outline danger" type="button" hidden>Delete this run</button>
+        <button id="recompute" class="button button-outline" type="button" title="Start everyone at 1500 and replay every stored match, oldest first">Recompute ratings</button>
       </section>
 
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
@@ -49,14 +51,14 @@
           <div class="lb-card-head">
             <div>
               <h2 id="standings-title">Standings</h2>
-              <p class="lb-note">Select an engine for its settings and opponents.</p>
+              <p class="lb-note">Select an engine or player for its details and opponents.</p>
             </div>
             <div class="lb-legend" aria-label="Legend">
               <span><i class="key win"></i>Win</span>
               <span><i class="key draw"></i>Draw</span>
               <span><i class="key loss"></i>Loss</span>
               <span><i class="key interval"></i>95% score range</span>
-              <label class="lb-toggle"><input id="show-unplayed" type="checkbox" checked> Show engines without games</label>
+              <label class="lb-toggle"><input id="show-unplayed" type="checkbox" checked> Show those without games</label>
             </div>
           </div>
           <div class="lb-scroll" tabindex="0" role="region" aria-labelledby="standings-title">
@@ -65,7 +67,7 @@
               <tbody id="standings-body"></tbody>
             </table>
           </div>
-          <p class="lb-note lb-footnote">Ratings use the Elo scale around 1500 and are fitted to all shown results at once, so the order games were played in does not matter. The ± is a 95% confidence range against the average engine: when two engines' ranges overlap, more games are needed. Ratings only compare engines within the current filters. Games of an engine against itself are not rated. Overlapping score ranges mean more games are needed.</p>
+          <p class="lb-note lb-footnote">Ratings work as in rated chess: everyone starts at 1500, and after each match both sides gain or lose points depending on the result and on how strong the opponent was rated (K = 40 for the first 20 rated matches, then 20). So the order of the matches matters. Ratings count every match on every board and run; the filters only change the records shown. Deleting matches does not change ratings until you use <strong>Recompute ratings</strong>, which starts everyone again at 1500 and replays the stored matches oldest first. Games of an engine against itself are not rated. Overlapping score ranges mean more games are needed.</p>
         </section>
 
         <section id="matrix-card" class="lb-card" aria-labelledby="matrix-title" hidden>

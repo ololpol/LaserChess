@@ -1,7 +1,11 @@
-"""Standings computed from stored matches.
+"""Standings computed from stored matches and ratings.
 
-Nothing here is stored: the leaderboard is always a pure function of the
-matches, so it can be filtered, and deleting matches simply changes it.
+Records (wins, scores, speeds) are a pure function of the matches, so they can
+be filtered, and deleting matches simply changes them. Ratings are Elo ratings
+kept up to date as matches are recorded (see ``elo``); they are passed in.
+
+:func:`ratings` and :func:`rating_margins` fit ratings to a set of results all
+at once. The leaderboard no longer uses them; the evaluator experiment does.
 """
 
 from __future__ import annotations
@@ -10,9 +14,10 @@ import math
 from collections import Counter
 from typing import Any
 
+from . import elo
+
 BASE_RATING = 1500.0
 PRIOR_GAMES = 2.0  # imaginary draws against a 1500 opponent, so few games cannot give wild ratings
-PROVISIONAL_GAMES = 20
 RECENT_MATCHES = 40
 _SCALE = math.log(10) / 400
 
@@ -149,8 +154,16 @@ def compute(
     board: str | None = None,
     source: str | None = None,
     run: str | None = None,
+    elo_ratings: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, Any]:
-    """The whole leaderboard page. ``matches`` is oldest first."""
+    """The whole leaderboard page. ``matches`` is oldest first.
+
+    ``elo_ratings`` are the stored ratings (see ``elo``). They cover every match,
+    so filters change the records shown but not the ratings. Players' accounts
+    and engines are rated together, so a game between a player and an engine
+    moves both their ratings.
+    """
+    elo_ratings = elo_ratings or {}
     chosen = [
         match
         for match in matches
@@ -164,7 +177,8 @@ def compute(
         if identifier not in rows:
             rows[identifier] = {
                 "id": identifier,
-                "engine": known.get("engine", "unknown"),
+                "account": known.get("account"),  # a player's account name; None for an engine
+                "engine": "" if "account" in known else known.get("engine", "unknown"),
                 "options": known.get("options", {}),
                 "version": known.get("version", ""),
                 "label": "",
@@ -211,16 +225,15 @@ def compute(
     for known in catalogue:
         row_for(known["id"], known)
 
-    rating = ratings(pairs)
-    margins = rating_margins(pairs, rating)
     for identifier, row in rows.items():
         games, totals, turns = row["games"], row.pop("totals"), row.pop("turns")
         points = row["wins"] + 0.5 * row["draws"]
-        row["rating"] = round(rating[identifier], 1) if identifier in rating else None
-        row["rating_margin"] = round(margins[identifier], 1) if identifier in margins else None
+        rated = elo_ratings.get(identifier)
+        row["rating"] = round(rated["rating"], 1) if rated else None
+        row["rated_games"] = int(rated["games"]) if rated else 0
         row["score"] = points / games if games else None
         row["interval"] = wilson(points, games)
-        row["provisional"] = 0 < games < PROVISIONAL_GAMES
+        row["provisional"] = 0 < row["rated_games"] < elo.NEW_GAMES
         row["average_turns"] = turns / games if games else None
         row["endings"] = dict(row["endings"])
         row["seconds_per_move"] = totals["seconds"] / totals["moves"] if totals["moves"] else None

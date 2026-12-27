@@ -2,6 +2,10 @@
 
 Anything that plays two engines against each other reports in this format. The
 web server and the tournament script both go through :func:`normalise_match`.
+
+A side is usually an engine. In games on this server it can also be a player's
+account (``{"account": name}``); results for accounts are only accepted from the
+server itself, so nobody can submit made-up games for a player.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import time
 from typing import Any
 from uuid import uuid4
 
+from .accounts import NAME_PATTERN, participant_id
 from .engine import DEFAULT_QUIET_LIMIT, Game, GameError
 from .engines import ENGINES, Engine, create_engine
 from .setup_check import MAX_SIDE
@@ -168,9 +173,27 @@ def _amount(value: Any, label: str) -> float:
     return value
 
 
-def _engine(value: Any, label: str) -> dict[str, Any]:
+def _account(value: dict[str, Any], label: str) -> dict[str, Any]:
+    name = value["account"]
+    if not isinstance(name, str) or not NAME_PATTERN.fullmatch(name):
+        raise MatchError(f"{label}.account must be an account name.")
+    if set(value) - {"account", "label", "performance"}:
+        raise MatchError(f"{label} is an account, so it has no engine settings.")
+    return {
+        "id": participant_id(name),
+        "account": name,
+        "label": name,
+        "performance": empty_performance(),  # people are not timed or searched
+    }
+
+
+def _engine(value: Any, label: str, allow_accounts: bool = False) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise MatchError(f"{label} must be an object.")
+    if "account" in value:
+        if not allow_accounts:
+            raise MatchError("Results for player accounts can only come from games on this server.")
+        return _account(value, label)
     name = _text(value.get("engine"), f"{label}.engine", 80)
     if not name:
         raise MatchError(f"{label}.engine must name the engine.")
@@ -219,8 +242,11 @@ def _board(value: Any) -> dict[str, str]:
     return {"id": identifier, "name": _built_in_boards().get(identifier) or name or f"Custom board {identifier[:6]}"}
 
 
-def normalise_match(body: Any) -> dict[str, Any]:
-    """Validate a match in the standard format and return the form that is stored."""
+def normalise_match(body: Any, allow_accounts: bool = False) -> dict[str, Any]:
+    """Validate a match in the standard format and return the form that is stored.
+
+    ``allow_accounts`` is for games played on this server, whose sides may be players' accounts.
+    """
     if not isinstance(body, dict):
         raise MatchError("A match must be a JSON object.")
     missing = [key for key in ("engines", "winner", "reason", "turns") if key not in body]
@@ -251,7 +277,7 @@ def normalise_match(body: Any) -> dict[str, Any]:
         "id": identifiers["id"] or uuid4().hex,
         "game_id": identifiers["game_id"],
         "played": played,
-        "engines": [_engine(value, f"engines[{index}]") for index, value in enumerate(engines)],
+        "engines": [_engine(value, f"engines[{index}]", allow_accounts) for index, value in enumerate(engines)],
         "winner": winner,
         "reason": reason,
         "turns": turns,
@@ -261,8 +287,8 @@ def normalise_match(body: Any) -> dict[str, Any]:
     }
 
 
-def catalogue(stored: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The saved engines in ``stored`` as leaderboard entries, and every type's default settings.
+def catalogue(stored: list[dict[str, Any]] | None = None, accounts: list[dict[str, str]] = ()) -> dict[str, Any]:
+    """The saved engines in ``stored`` and the ``accounts`` as leaderboard entries, and every type's default settings.
 
     It also builds every registered engine once, which makes the server identify
     the code as it was when loaded.
@@ -287,4 +313,6 @@ def catalogue(stored: list[dict[str, Any]] | None = None) -> dict[str, Any]:
             continue
         identity = participant(create_engine(record["engine"], record["options"]))
         engines.append({**identity, "id": engine_id(**identity), "name": record["name"]})
+    for account in accounts:
+        engines.append({"id": participant_id(account["name"]), "account": account["name"], "name": account["name"]})
     return {"engines": engines, "defaults": defaults, "evaluator_defaults": evaluator_defaults}

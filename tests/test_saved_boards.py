@@ -16,6 +16,8 @@ from laserchess import saved_boards, saved_engines, server, tournament
 from laserchess.saved_boards import BoardConflict, BoardError
 from laserchess.setups import DEFAULT_SETUP, SETUPS, get_setup
 
+import fixtures  # noqa: F401  (keeps tournament results out of the project)
+
 JSON_TYPE = {"Content-Type": "application/json"}
 
 

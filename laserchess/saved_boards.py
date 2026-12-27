@@ -23,7 +23,7 @@ from .setup_check import MAX_SIDE, check_setup
 from .setups import SETUPS
 
 LOG = logging.getLogger("laserchess.saved_boards")
-BOARDS_DIR = Path(__file__).resolve().parent.parent / "saved_boards"
+BOARDS_DIR = Path(os.environ.get("LASERCHESS_BOARDS_DIR") or Path(__file__).resolve().parent.parent / "saved_boards")
 MAX_NAME = 48
 MAX_DESCRIPTION = 500
 MAX_NESTING = 20

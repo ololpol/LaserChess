@@ -14,7 +14,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from laserchess import leaderboard, match_client, matches, saved_engines, server, tournament
+from laserchess import elo, leaderboard, match_client, matches, saved_engines, server, tournament
 from laserchess.engine import Game, GameError
 from laserchess.engines import AlphaBetaEngine, GreedyEngine, RandomEngine
 from laserchess.engines.fingerprint import fingerprint
@@ -35,7 +35,7 @@ def match(first=A, second=B, winner=0, **fields):
 def standings(*played, **filters):
     normal = [matches.normalise_match(item) for item in played]
     known = {side["id"]: side for item in normal for side in item["engines"]}
-    return leaderboard.compute(normal, known, [], **filters)
+    return leaderboard.compute(normal, known, [], **filters, elo_ratings=elo.replay(normal))
 
 
 def code_of(source):
@@ -175,27 +175,26 @@ class StandingsTests(unittest.TestCase):
         self.assertEqual(data["totals"]["first_side"], [2, 1, 0])
         self.assertEqual(alpha["score"], 0.5)
 
-    def test_ratings_match_the_elo_scale(self):
-        played = [match(winner=0)] * 750 + [match(winner=1)] * 250
-        data = standings(*played)
-        difference = self.row(data, "alpha")["rating"] - self.row(data, "beta")["rating"]
-        self.assertAlmostEqual(difference, 400 * math.log10(3), delta=4)
-        self.assertAlmostEqual(self.row(data, "alpha")["rating"] + self.row(data, "beta")["rating"], 3000, delta=1)
+    @staticmethod
+    def in_order(*played):
+        """Matches with increasing times, so they are replayed in the order given."""
+        return [{**item, "played_at": 1_000_000 + n} for n, item in enumerate(played)]
+
+    def test_ratings_are_elo_after_each_match(self):
+        data = standings(match(winner=0))
+        self.assertEqual((self.row(data, "alpha")["rating"], self.row(data, "beta")["rating"]), (1520, 1480))
         self.assertEqual([row["engine"] for row in data["engines"]], ["alpha", "beta"])
+        self.assertEqual((self.row(data, "alpha")["rated_games"], self.row(data, "alpha")["provisional"]), (1, True))
 
-    def test_ratings_do_not_depend_on_order(self):
-        played = [match(winner=0)] * 6 + [match(winner=1)] * 3 + [match(first=B, second={"engine": "c"}, winner=0)] * 4
-        forward = {row["engine"]: row["rating"] for row in standings(*played)["engines"]}
-        backward = {row["engine"]: row["rating"] for row in standings(*reversed(played))["engines"]}
-        self.assertEqual(forward, backward)
+    def test_ratings_depend_on_order(self):
+        played = [match(winner=0)] * 6 + [match(winner=1)] * 3
+        forward = standings(*self.in_order(*played))
+        backward = standings(*self.in_order(*reversed(played)))
+        self.assertNotEqual(self.row(forward, "alpha")["rating"], self.row(backward, "alpha")["rating"])
 
-    def test_ratings_account_for_strength_of_opposition(self):
-        c, d = {"engine": "c"}, {"engine": "d"}
-        played = [match(winner=0)] * 18 + [match(winner=1)] * 2
-        played += [match(first=c, second=A, winner=0)] * 10 + [match(first=c, second=A, winner=1)] * 10
-        played += [match(first=d, second=B, winner=0)] * 10 + [match(first=d, second=B, winner=1)] * 10
-        data = standings(*played)
-        self.assertGreater(self.row(data, "c")["rating"], self.row(data, "d")["rating"] + 200)
+    def test_ratings_cover_every_filter(self):
+        played = [match(run="one"), match(run="two", winner=1)]
+        self.assertEqual(self.row(standings(*played, run="one"), "alpha")["rated_games"], 2)
 
     def test_perfect_score_stays_finite(self):
         data = standings(*[match(winner=0)] * 50)

@@ -1,0 +1,55 @@
+
+=== 2026-12-27 17:25:46: python3 -m laserchess.tournament --engine d3-lasers-precious d3-sample-06 d3-sample-08 d3-sample-10 --openings 2 --random-openings 2 --jobs 15 --run frontpage_test --no-submit
+4 entrants, 24 games, 15 parallel job(s), seed 229457494
+4 games a pair: differences under roughly 798 Elo are unlikely to show.
+Results are kept in /home/me/Uploads/LaserChess/tournaments/frontpage_test
+[  1/24] d3-sample-08 vs d3-lasers-precious: d3-lasers-precious wins (royal-captured, 22 turns, 3.7s)
+[  2/24] d3-lasers-precious vs d3-sample-10: d3-sample-10 wins (royal-captured, 24 turns, 3.8s)
+[  3/24] d3-sample-06 vs d3-sample-10: d3-sample-10 wins (royal-captured, 24 turns, 4.6s)
+[  4/24] d3-sample-10 vs d3-sample-06: d3-sample-06 wins (royal-captured, 24 turns, 5.0s)
+[  5/24] d3-lasers-precious vs d3-sample-06: d3-lasers-precious wins (royal-captured, 23 turns, 5.4s)
+[  6/24] d3-sample-10 vs d3-lasers-precious: d3-lasers-precious wins (royal-captured, 28 turns, 5.4s)
+[  7/24] d3-sample-06 vs d3-lasers-precious: d3-sample-06 wins (royal-captured, 31 turns, 5.5s)
+[  8/24] d3-lasers-precious vs d3-sample-08: d3-sample-08 wins (royal-captured, 28 turns, 6.1s)
+[  9/24] d3-lasers-precious vs d3-sample-10: draw (move-limit, 30 turns, 7.8s)
+[ 10/24] d3-sample-06 vs d3-sample-10: d3-sample-10 wins (royal-captured, 26 turns, 4.1s)
+[ 11/24] d3-sample-10 vs d3-sample-08: d3-sample-10 wins (royal-captured, 47 turns, 11.9s)
+[ 12/24] d3-sample-08 vs d3-sample-10: d3-sample-10 wins (royal-captured, 48 turns, 11.9s)
+[ 13/24] d3-sample-06 vs d3-sample-08: d3-sample-08 wins (royal-captured, 54 turns, 12.4s)
+[ 14/24] d3-lasers-precious vs d3-sample-08: d3-lasers-precious wins (royal-captured, 33 turns, 8.0s)
+[ 15/24] d3-sample-08 vs d3-lasers-precious: d3-lasers-precious wins (royal-captured, 44 turns, 9.8s)
+[ 16/24] d3-sample-10 vs d3-lasers-precious: draw (move-limit, 59 turns, 14.6s)
+[ 17/24] d3-sample-08 vs d3-sample-10: d3-sample-10 wins (royal-captured, 52 turns, 9.0s)
+[ 18/24] d3-sample-10 vs d3-sample-06: d3-sample-10 wins (royal-captured, 53 turns, 12.8s)
+[ 19/24] d3-sample-06 vs d3-lasers-precious: d3-lasers-precious wins (royal-captured, 96 turns, 16.3s)
+[ 20/24] d3-lasers-precious vs d3-sample-06: d3-sample-06 wins (royal-captured, 88 turns, 17.6s)
+[ 21/24] d3-sample-06 vs d3-sample-08: d3-sample-08 wins (royal-captured, 110 turns, 19.7s)
+[ 22/24] d3-sample-08 vs d3-sample-06: d3-sample-06 wins (royal-captured, 128 turns, 24.3s)
+[ 23/24] d3-sample-08 vs d3-sample-06: d3-sample-06 wins (royal-captured, 128 turns, 34.9s)
+[ 24/24] d3-sample-10 vs d3-sample-08: draw (move-limit, 230 turns, 37.8s)
+
+Standings (Elo against the rest of the field)
+#  entrant              games    W    D    L   score    Elo    95% interval
+1  d3-sample-10            12    7    3    2   70.8%   +154     [-62, +382]
+2  d3-lasers-precious      12    6    2    4   58.3%    +58    [-115, +225]
+3  d3-sample-06            12    5    0    7   41.7%    -58    [-225, +115]
+4  d3-sample-08            12    3    1    8   29.2%   -154     [-382, +62]
+
+Head to head (row's score against column)
+                     d3-sample d3-lasers d3-sample d3-sample
+d3-sample-10                 -  2.0/4     3.0/4     3.5/4   
+d3-lasers-precious    2.0/4            -  2.0/4     3.0/4   
+d3-sample-06          1.0/4     2.0/4            -  2.0/4   
+d3-sample-08          0.5/4     1.0/4     2.0/4            -
+
+Each pairing (Elo of the first over the second, with its 95% interval)
+d3-sample-10 vs d3-lasers-precious: -0 [-382, +382] from 2 opening(s): not separated
+d3-sample-10 vs d3-sample-06: +191 [-293, +798] from 2 opening(s): not separated
+d3-sample-10 vs d3-sample-08: +338 [-216, +798] from 2 opening(s): not separated
+d3-lasers-precious vs d3-sample-06: -0 [-382, +382] from 2 opening(s): not separated
+d3-lasers-precious vs d3-sample-08: +191 [-293, +798] from 2 opening(s): not separated
+d3-sample-06 vs d3-sample-08: -0 [-382, +382] from 2 opening(s): not separated
+
+Game endings: move-limit 3, royal-captured 21
+
+Results: /home/me/Uploads/LaserChess/tournaments/frontpage_test

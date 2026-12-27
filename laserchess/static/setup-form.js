@@ -2,8 +2,11 @@
 
 /* Form parts shared by the game page and the board editor: choosing a board and who plays each side. */
 const SetupForm = (() => {
-  // A side that stays as it is: the game's engine is not (or no longer) a saved one.
+  // A side that stays as it is: the game's engine is not (or no longer) a saved one, or another player sits there.
   const KEEP = "__keep__";
+  // The logged-in player's own account.
+  const ME = "__me__";
+  const me = () => (typeof Account === "undefined" ? null : Account.name());
 
   const stable = (value) =>
     JSON.stringify(value, (key, item) =>
@@ -25,6 +28,7 @@ const SetupForm = (() => {
    */
   function render(container, players, engines, current) {
     const usable = engines.filter((engine) => !engine.error);
+    const myName = me();
     const previous = new Map(
       [...container.querySelectorAll(".player-row")].map((row) => [row.dataset.player, row.querySelector("select").value]),
     );
@@ -41,11 +45,19 @@ const SetupForm = (() => {
       name.append(marker, player);
       const select = document.createElement("select");
       select.setAttribute("aria-label", `Who plays ${player}`);
-      select.add(new Option("Human player", "human"));
+      if (myName) select.add(new Option(`You (${myName}) · rated`, ME));
+      select.add(new Option(myName ? "Guest player · unrated" : "Human player", "human"));
       for (const engine of usable) select.add(new Option(`Engine: ${engine.name}`, engine.name));
       const controller = current?.[player];
       let choice = controller && "human";
-      if (controller?.type === "engine") {
+      if (controller?.account) {
+        if (myName && Account.isMe(controller.account)) {
+          choice = ME;
+        } else {
+          select.add(new Option(`Keep ${controller.account}`, KEEP));
+          choice = KEEP;
+        }
+      } else if (controller?.type === "engine") {
         const saved = usable.find((engine) => engine.name === controller.name);
         if (saved && saved.engine === controller.engine && stable(saved.options) === stable(controller.options)) {
           choice = saved.name;
@@ -56,8 +68,9 @@ const SetupForm = (() => {
       }
       // Default to human vs. the first engine so a fresh form is a game against the computer.
       const before = previous.get(player);
-      const fallback = index === 0 || !usable.length ? "human" : usable[0].name;
-      const known = before === "human" || usable.some((engine) => engine.name === before);
+      const person = myName ? ME : "human";
+      const fallback = index === 0 || !usable.length ? person : usable[0].name;
+      const known = before === "human" || (before === ME && myName) || usable.some((engine) => engine.name === before);
       select.value = choice ?? (known ? before : fallback);
       const details = document.createElement("div");
       details.className = "engine-details";
@@ -74,11 +87,16 @@ const SetupForm = (() => {
       describe();
       return row;
     });
+    const note = document.createElement("p");
+    note.className = "engine-description";
+    note.textContent = myName
+      ? "Games between your account and engines or other logged-in players count on the leaderboard."
+      : "Log in (top right) to play as your account and have your games rated.";
     const link = document.createElement("a");
     link.className = "edit-board";
     link.href = "/engine-builder";
     link.textContent = usable.length ? "Create or remove engines →" : "No engines yet. Create one →";
-    container.replaceChildren(...rows, link);
+    container.replaceChildren(...rows, note, link);
   }
 
   /** Sides that keep their current engine are left out. */
@@ -87,7 +105,8 @@ const SetupForm = (() => {
     for (const row of container.querySelectorAll(".player-row")) {
       const choice = row.querySelector("select").value;
       if (choice === KEEP) continue;
-      controllers[row.dataset.player] = choice === "human" ? { type: "human" } : { type: "engine", name: choice };
+      if (choice === ME) controllers[row.dataset.player] = { type: "human", account: me() };
+      else controllers[row.dataset.player] = choice === "human" ? { type: "human" } : { type: "engine", name: choice };
     }
     return controllers;
   }

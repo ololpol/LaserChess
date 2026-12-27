@@ -19,6 +19,8 @@ from threading import RLock
 from typing import Any
 from uuid import uuid4
 
+from . import elo
+
 LOG = logging.getLogger("laserchess.game_store")
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / "saved_games" / "games.sqlite3"
 MEMORY = ":memory:"
@@ -32,6 +34,12 @@ SCHEMA = (
     # Added later. Older versions ignore these tables, so the format number is unchanged.
     "CREATE TABLE IF NOT EXISTS matches (id TEXT PRIMARY KEY, played REAL NOT NULL, record TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS participants (id TEXT PRIMARY KEY, record TEXT NOT NULL)",
+    # Player accounts, and who is logged in where (by a hash of the login's token).
+    "CREATE TABLE IF NOT EXISTS accounts (key TEXT PRIMARY KEY, name TEXT NOT NULL, "
+    "password TEXT NOT NULL, created REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS logins (token TEXT PRIMARY KEY, account TEXT NOT NULL, expires REAL NOT NULL)",
+    # Each participant's Elo rating, updated as matches are recorded (see elo.py).
+    "CREATE TABLE IF NOT EXISTS ratings (id TEXT PRIMARY KEY, rating REAL NOT NULL, games INTEGER NOT NULL)",
     f"PRAGMA user_version = {FORMAT}",
 )
 
@@ -49,6 +57,7 @@ class GameStore:
         self.path = path
         self._lock = RLock()
         self._match_changes = 0
+        self._account_changes = 0
         self._session = uuid4().hex[:8]
         self._owner_file = None if path == MEMORY else Path(path).with_name("server.json")
         try:
@@ -84,8 +93,11 @@ class GameStore:
         db.execute("PRAGMA journal_mode = WAL")
         db.execute("PRAGMA synchronous = FULL")
         db.execute("BEGIN EXCLUSIVE")
+        had_ratings = db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ratings'").fetchone()
         for statement in SCHEMA:
             db.execute(statement)
+        if not had_ratings:
+            self._replay_ratings()  # matches recorded before ratings were stored
         db.execute("COMMIT")
 
     def _busy_message(self) -> str:
@@ -191,14 +203,79 @@ class GameStore:
         sides = []
         for side in match["engines"]:
             # What an engine is gets stored once, not with each of its matches.
-            known = {key: side[key] for key in ("engine", "options", "version")}
+            if "account" in side:
+                known = {"account": side["account"]}
+            else:
+                known = {key: side[key] for key in ("engine", "options", "version")}
             self._db.execute("INSERT OR IGNORE INTO participants VALUES (?, ?)", (side["id"], json.dumps(known)))
             sides.append({key: side[key] for key in ("id", "label", "performance")})
         record = json.dumps({**match, "engines": sides})
         added = self._db.execute(
             "INSERT OR IGNORE INTO matches VALUES (?, ?, ?)", (match["id"], match["played"], record)
+        ).rowcount > 0
+        if added:
+            # In the same transaction, so a match and its effect on the ratings are saved together.
+            ids = [side["id"] for side in match["engines"]]
+            self._write_ratings(elo.updates(match, self._ratings(ids)))
+        return added
+
+    def _ratings(self, ids: list[str] | None = None) -> elo.Ratings:
+        if ids is None:
+            rows = self._db.execute("SELECT id, rating, games FROM ratings").fetchall()
+        else:
+            marks = ", ".join("?" * len(ids))
+            rows = self._db.execute(f"SELECT id, rating, games FROM ratings WHERE id IN ({marks})", ids).fetchall()
+        return {key: {"rating": rating, "games": games} for key, rating, games in rows}
+
+    def _write_ratings(self, ratings: elo.Ratings) -> None:
+        self._db.executemany(
+            "INSERT OR REPLACE INTO ratings VALUES (?, ?, ?)",
+            [(key, entry["rating"], entry["games"]) for key, entry in ratings.items()],
         )
-        return added.rowcount > 0
+
+    def _replay_ratings(self) -> tuple[int, int]:
+        """Rebuild every rating from the stored matches. Call inside a transaction."""
+        played = []
+        for match_id, when, text in self._db.execute("SELECT id, played, record FROM matches").fetchall():
+            try:
+                record = json.loads(text)
+            except ValueError:
+                LOG.warning("Skipping an unreadable match record")
+                continue
+            # The columns, not the record, are what identify the match and order it.
+            played.append({**record, "id": match_id, "played": when})
+        ratings = elo.replay(played)
+        self._db.execute("DELETE FROM ratings")
+        self._write_ratings(ratings)
+        return len(played), len(ratings)
+
+    def recompute_ratings(self) -> dict[str, int]:
+        """Start everyone again from the base rating and replay every stored match, oldest first."""
+        with self._lock:
+            try:
+                self._db.execute("BEGIN")
+                replayed, rated = self._replay_ratings()
+                self._db.execute("COMMIT")
+            except (sqlite3.Error, TypeError, ValueError, KeyError) as error:
+                self._rollback()
+                raise StoreError(f"The ratings could not be recomputed ({error}).") from error
+            self._match_changes += 1
+            return {"matches": replayed, "rated": rated}
+
+    def ratings_of(self, ids: list[str]) -> elo.Ratings:
+        """The stored ratings of these participants (those not rated yet are left out)."""
+        with self._lock:
+            try:
+                return self._ratings(ids)
+            except sqlite3.Error as error:
+                raise StoreError(f"The ratings could not be read ({error}).") from error
+
+    def load_ratings(self) -> elo.Ratings:
+        with self._lock:
+            try:
+                return self._ratings()
+            except sqlite3.Error as error:
+                raise StoreError(f"The ratings could not be read ({error}).") from error
 
     def record_match(self, match: dict[str, Any]) -> bool:
         """Store a normalised match. Returns False if one with that id was already there."""
@@ -246,6 +323,7 @@ class GameStore:
         return matches, engines
 
     def delete_matches(self, ids: list[str]) -> int:
+        """Delete matches. Ratings keep their effect until :meth:`recompute_ratings`."""
         with self._lock:
             try:
                 self._db.execute("BEGIN")
@@ -256,6 +334,64 @@ class GameStore:
                 raise StoreError(f"The matches could not be deleted ({error}).") from error
             self._match_changes += 1
             return deleted
+
+    # ------------------------------------------------------------ accounts
+
+    def _write(self, message: str, *statements: tuple[str, tuple]) -> list[int]:
+        """Run statements in one transaction and return how many rows each changed."""
+        with self._lock:
+            try:
+                self._db.execute("BEGIN")
+                counts = [self._db.execute(sql, values).rowcount for sql, values in statements]
+                self._db.execute("COMMIT")
+                return counts
+            except (sqlite3.Error, ValueError) as error:
+                self._rollback()
+                raise StoreError(f"{message} ({error}).") from error
+
+    def _read(self, message: str, sql: str, values: tuple = ()) -> list[tuple]:
+        with self._lock:
+            try:
+                return self._db.execute(sql, values).fetchall()
+            except (sqlite3.Error, ValueError) as error:
+                raise StoreError(f"{message} ({error}).") from error
+
+    def add_account(self, key: str, name: str, password: str, created: float) -> bool:
+        """Store a new account. Returns False if ``key`` is taken."""
+        [added] = self._write(
+            "The account could not be saved",
+            ("INSERT OR IGNORE INTO accounts VALUES (?, ?, ?, ?)", (key, name, password, created)),
+        )
+        self._account_changes += added
+        return added > 0
+
+    def account(self, key: str) -> dict[str, Any] | None:
+        rows = self._read("The account could not be read", "SELECT name, password FROM accounts WHERE key = ?", (key,))
+        return {"key": key, "name": rows[0][0], "password": rows[0][1]} if rows else None
+
+    def accounts(self) -> list[dict[str, str]]:
+        rows = self._read("The accounts could not be listed", "SELECT key, name FROM accounts ORDER BY key")
+        return [{"key": key, "name": name} for key, name in rows]
+
+    def accounts_version(self) -> int:
+        return self._account_changes
+
+    def add_login(self, token: str, key: str, expires: float, now: float) -> None:
+        self._write(
+            "The login could not be saved",
+            ("DELETE FROM logins WHERE expires < ?", (now,)),
+            ("INSERT INTO logins VALUES (?, ?, ?)", (token, key, expires)),
+        )
+
+    def login(self, token: str, now: float) -> str | None:
+        """The key of the account logged in with ``token``, if that login has not expired."""
+        rows = self._read(
+            "The login could not be read", "SELECT account FROM logins WHERE token = ? AND expires >= ?", (token, now)
+        )
+        return rows[0][0] if rows else None
+
+    def remove_login(self, token: str) -> None:
+        self._write("The logout could not be saved", ("DELETE FROM logins WHERE token = ?", (token,)))
 
     def close(self) -> None:
         with self._lock:

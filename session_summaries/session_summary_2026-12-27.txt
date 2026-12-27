@@ -1,0 +1,217 @@
+LASER CHESS - SESSION SUMMARY (2026-12-27)
+==========================================
+
+Goal of the session: let people play as accounts whose games are rated
+together with the engines; rate like chess; make tournament and experiment
+results balanced, stored and uploadable; and run and follow tournaments and
+experiments from the web pages.
+
+State at the end:
+- 307 tests pass, up from 249 (python3 -m unittest discover -s tests -t tests).
+  Note the -t tests: without it the test modules cannot import each other.
+- The leaderboard holds 4826 matches: the full evaluator experiment (4824,
+  imported this session) and two web games. 30 engines and accounts are
+  rated. Top: d3-sample-10 1692, d3-lasers-precious 1685, d3-royal-small 1661.
+  Accounts: olof 1520 (1 game), olof1 1470 (2 games).
+- Stored runs: experiments/main (4824 games, finished), tournaments/
+  Sample-tournament (24 games, NOT on the leaderboard), tournaments/
+  frontpage_test (24 games, started by the user from the new page).
+- The server running at the end (pid 19518, http://127.0.0.1:8000) has this
+  session's code.
+- The project is a git repository (one commit, "Initial commit"). Nothing from
+  this session is committed. See section 12 before committing.
+
+Contents
+  1. Player accounts               7. Stored tournaments and uploads
+  2. A login per browser tab       8. Tournaments and Experiments pages
+  3. Leaderboard filled            9. Rating stakes during a game
+  4. Elo as in chess              10. Bugs found and fixed
+  5. Balanced game order          11. How it was tested
+  6. Experiment report            12. Things to know
+
+
+1. PLAYER ACCOUNTS
+------------------
+- Log in / Create account at the top right of every page (account.js). Names:
+  3-30 letters, digits, - or _, capitals ignored; passwords 8+ characters,
+  stored as salted scrypt hashes. Accounts and logins are tables in
+  saved_games/games.sqlite3 (laserchess/accounts.py, game_store.py).
+- New game and Change offer "You (name)" for a side: controller
+  {"type": "human", "account": name}. Only that account can move for it,
+  undo in the game, or hand the side over (403 otherwise); you can only seat
+  yourself. Others see "THEIR MOVE". "Guest player" is the old anyone-can-move
+  side.
+- A game is rated when both sides are saved engines or logged-in accounts,
+  unchanged from the first move to the last. An undo, a change of player, a
+  guest move, or a hint asked for by the player on move makes it unrated (the
+  page warns first). One account on both sides is never rated. The game
+  state's "rated" says which; the Players panel shows it.
+- Accounts and engines are rated together, so human-engine games move both.
+  POST /matches refuses account results (only games on the server produce
+  them).
+- API: POST /account/register, /account/login, /account/logout,
+  /account/new-tab; GET /account.
+
+
+2. A LOGIN PER BROWSER TAB
+--------------------------
+The user plays themselves with two accounts in two tabs of one browser, so the
+login moved from a cookie (shared by all tabs) to a token:
+- The token is sent as "Authorization: Bearer <token>" and kept in the tab's
+  sessionStorage (survives reloads, not shared). A new tab starts as the
+  browser's latest login (localStorage) but immediately swaps it for its own
+  token (POST /account/new-tab), so logging out in one tab never logs out
+  another. "Switch" logs a tab in as another account.
+- Other sites cannot act for an account: they cannot read the token, and
+  browsers do not send an Authorization header across sites without a
+  permission request this server never grants.
+
+
+3. LEADERBOARD FILLED
+---------------------
+The full experiment had been run before this session
+(experiments/main/games.jsonl, 4824 games) but never reached the leaderboard.
+Its config recorded each engine's exact identity, and all 28 matched the
+current code and saved engines, so the games were imported as the experiment
+would have sent them (same identities, run "Experiment main", same match ids).
+python3 -m laserchess.upload experiment main now does the same.
+
+
+4. ELO AS IN CHESS
+------------------
+- Ratings are no longer fitted to all results at once. laserchess/elo.py:
+  everyone starts at 1500; after each match each side gains
+  K * (score - expected), K = 40 for the first 20 rated matches, then 20
+  (each side its own K). Self-play is not rated.
+- Ratings are stored (table "ratings") and updated in the same transaction as
+  the match. Filters change records, not ratings. The +- confidence range is
+  gone.
+- Deleting matches leaves ratings alone. "Recompute ratings" on the
+  leaderboard (POST /ratings/recompute) replays every stored match from 1500,
+  ordered by time played, then by match id, so it gives the same result every
+  time (tested with shuffled ties). An older database gets its ratings this
+  way when first opened.
+- It was run on the real data after the user restarted the server; twice,
+  with identical results.
+- leaderboard.ratings()/rating_margins() (the old fit) remain for the
+  experiment, which uses them to choose finalists.
+
+
+5. BALANCED GAME ORDER
+----------------------
+tournament.schedule() listed pairs engine by engine, so in the 28-engine
+experiment one engine could have 54 games before another had 2. Now games come
+in rounds (the circle method used for round-robin pairings): each round every
+engine plays once as first mover and once as second, and those who sat out
+play first next round. At any point, game counts differ by at most 1 (2 with
+an odd number of engines) and first/second counts by at most 1. The set of
+games is unchanged, so experiments/main still resumes. With parallel jobs,
+games finish slightly out of order (gap of 3 seen in a test run).
+
+
+6. EXPERIMENT REPORT
+--------------------
+- The report's ratings are the leaderboard's Elo, replayed in the order games
+  finished (stage 2 carries on from stage 1). They match the leaderboard except
+  where web games added to them.
+- Finalists are still chosen by the order-independent fit (fair for a full
+  round robin, and keeps main's finalists); they are marked * because they
+  need not be the top six by Elo.
+- The conclusion now names the final's top scorer, not the top rated, because
+  sequential Elo put d3-sample-10 first although d3-lasers-precious scored
+  57.6% to its 50.2%. Verdict: lasers-precious is clearly better than
+  material-heavy, no-threats and sample-06, not separated from royal-small
+  and sample-10.
+- experiments/main/report.txt was regenerated (no games replayed; games.jsonl
+  unchanged, checked against a backup).
+
+
+7. STORED TOURNAMENTS AND UPLOADS
+---------------------------------
+- Every tournament is kept in tournaments/<run name>/: config.json (settings,
+  seed, each engine's identity), games.jsonl (one line per game in finishing
+  order, with a fixed match id and finish time), report.txt. Also with
+  --no-submit. A --run name can be used once; default names get "(2)" etc.
+- The run-folder class (Run) moved from experiment.py to tournament.py and
+  now stores each game's match_id and finished_at, so uploads are repeatable.
+  Old experiment lines without an id get the id they were first sent with.
+- python3 -m laserchess.upload tournament "<run name>" | experiment <name> |
+  --list. Games already on the leaderboard are ignored and counted ("N of
+  them were already recorded"); it warns about engines no longer saved or
+  changed. Uploading main was checked on the real server: 4824 already
+  recorded, no duplicates.
+- tournaments/ is in .gitignore.
+
+
+8. TOURNAMENTS AND EXPERIMENTS PAGES
+------------------------------------
+- /tournaments and /experiments (runs.js, runs.css; laserchess/runs.py on the
+  server). A form to start a run (it shows the game count first), a list of
+  all stored runs with status and progress, and a page per run with progress
+  per stage, settings, standings with the leaderboard's Elo, latest games,
+  report and the script's output. Updates every 2 s while running.
+- Runs are separate processes started by the server (output in
+  saved_games/run_logs/), so they survive the page and the server. A run is
+  "running" while its process holds the folder's .lock, which now contains
+  its process id, so Stop works for runs started from the command line too.
+- Stop keeps finished games; Resume continues a stopped experiment with the
+  same settings. A quick experiment is always named "quick" (it wipes its
+  folder, so it can never wipe main).
+- API: GET /runs/<kind>, GET /runs/<kind>/<id>, POST /runs/<kind>,
+  POST /runs/<kind>/<id>/stop, POST /runs/experiment/<id>/resume. Starting
+  and stopping need JSON and a local host, like saving files.
+- The scripts read their folders from LASERCHESS_ENGINES_DIR,
+  LASERCHESS_BOARDS_DIR, LASERCHESS_TOURNAMENTS_DIR and
+  LASERCHESS_EXPERIMENTS_DIR if set; the server passes its own, so tests can
+  use temporary folders.
+
+
+9. RATING STAKES DURING A GAME
+------------------------------
+During a rated game the Players panel shows each side's rating and its change
+on a win, draw or loss ("1500  Win +30  Draw +10  Loss -10  few games" against
+d3-sample-10 at 1692), by the same rules used when the result is recorded. In
+the game state as "rating_stakes". They use the ratings of that moment.
+
+
+10. BUGS FOUND AND FIXED
+------------------------
+- Stopping a tournament with one job (Ctrl+C, or Stop) could interrupt an
+  alpha-beta search; its cleanup then raised KeyError, the game was recorded
+  as an engine-error loss and the tournament carried on. A stop now sets a
+  flag, the cut-off game is left out, and the run stops. The underlying
+  fragility of interrupted searches is in todo.txt.
+- The first per-tab design shared one token between tabs, so logging out in
+  one tab logged out the other; fixed with /account/new-tab.
+- Tests that run tournaments now write to a temporary folder (fixtures.py),
+  not the project.
+
+
+11. HOW IT WAS TESTED
+---------------------
+- 58 new tests: test_accounts.py, test_elo.py, test_upload.py, test_runs.py
+  (which starts real runs in temporary folders), and additions to
+  test_leaderboard.py and test_experiments.py.
+- Headless Chromium through Playwright (it is installed) against throwaway
+  servers with temporary databases and copies of saved_engines: login and
+  two-tab play, rated games and the leaderboard, Recompute ratings, the
+  Tournaments and Experiments pages (start, stop, quick experiment), and the
+  rating stakes. The scripts lived in the session's temporary folder and are
+  gone; turning them into tests is in todo.txt.
+
+
+12. THINGS TO KNOW
+------------------
+- Before committing: saved_games/ is NOT in .gitignore and holds password
+  hashes and login tokens. Add it first.
+- Line endings: the working tree is CRLF, HEAD is LF; every edited file was
+  kept CRLF. "git diff --ignore-all-space" shows the real changes.
+- New untracked files to add: laserchess/accounts.py, elo.py, runs.py,
+  upload.py; static/account.js, runs.js, runs.css, tournaments.html,
+  experiments.html; tests/test_accounts.py, test_elo.py, test_upload.py,
+  test_runs.py.
+- Restart the server after changing engine code or the server (as before).
+- Main open points (todo.txt): a Resign button (abandoning or undoing dodges a
+  rating loss), plain HTTP for passwords, moving the project changes the ids
+  of main's old games, tournaments cannot be resumed, the tournament's own
+  report still uses score-based Elo.

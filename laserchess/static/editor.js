@@ -76,7 +76,12 @@
   async function request(path, body, method = "POST") {
     const options = body === undefined
       ? {}
-      : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+      : {
+        method,
+        // The login, so a side can be played as "You".
+        headers: { "Content-Type": "application/json", ...(typeof Account === "undefined" ? {} : Account.headers()) },
+        body: JSON.stringify(body),
+      };
     const response = await fetch(path, options);
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {

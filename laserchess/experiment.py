@@ -14,20 +14,28 @@ web page and the leaderboard.
 
 Stage 1 is a round robin of everyone. Stage 2 is a second round robin between
 the best alpha-beta engines of stage 1, on openings not used before, so that
-the final ranking is not flattered by the luck that got them there.
+the final ranking is not flattered by the luck that got them there. Games are
+played in rounds, so all engines of a stage have played about as many games at
+any point (see ``tournament.schedule``).
+
+The report's ratings are Elo ratings computed as on the leaderboard (see
+``laserchess.elo``), replayed in the order the games finished. Finalists are
+chosen by ratings fitted to all of stage 1 at once, which do not depend on that
+order.
 
 Alpha-beta searches to a fixed ``--depth``, so the results do not depend on how
 fast or busy the computer is. They only hold for that depth and board.
 
 Every finished game is written to ``experiments/<name>/games.jsonl``. Running
 the same command again carries on where it stopped. A run keeps its settings:
-to change them, or after changing engine code, use another ``--name``.
+to change them, or after changing engine code, use another ``--name``. Results
+also go to the leaderboard as they come; ``python3 -m laserchess.upload
+experiment <name>`` sends them again, for example after ``--no-submit``.
 """
 
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import math
 import os
@@ -41,17 +49,27 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-from . import saved_engines
+from . import elo, saved_engines
 from .engine import Game, default_setup
 from .engines import create_engine
 from .engines.evaluation import derived_piece_value
 from .leaderboard import elo_difference, paired_interval, rating_margins, ratings
 from .match_client import MatchReporter
-from .matches import build_match, engine_id, participant
+from .matches import engine_id, participant
 from .setups import SETUPS, get_setup
-from .tournament import Entrant, GameResult, derive_seed, generate_openings, play_game, schedule, summarize
+from .tournament import (
+    Entrant,
+    GameResult,
+    Run,
+    derive_seed,
+    generate_openings,
+    play_game,
+    result_match,
+    schedule,
+    summarize,
+)
 
-EXPERIMENTS_DIR = Path(__file__).resolve().parent.parent / "experiments"
+EXPERIMENTS_DIR = Path(os.environ.get("LASERCHESS_EXPERIMENTS_DIR") or Path(__file__).resolve().parent.parent / "experiments")
 
 #: The size of the full run. Openings are played from both sides by every pairing.
 FULL = {"depth": 3, "openings": 4, "finalists": 6, "final_openings": 60, "samples": 12}
@@ -141,60 +159,22 @@ def save_entrant(name: str, engine_type: str, options: dict[str, Any]) -> Entran
     return Entrant(record["name"], record["engine"], record["options"])
 
 
-# ------------------------------------------------------------------- the run
+def experiment_folder(name: str) -> Path:
+    return EXPERIMENTS_DIR / name
 
 
-class Run:
-    """One experiment's folder: its fixed settings and the games played so far."""
+def leaderboard_run(name: str) -> str:
+    """The experiment's run name on the leaderboard."""
+    return f"Experiment {name}"
 
-    def __init__(self, folder: Path, config: dict[str, Any]):
-        self.folder = folder
-        self.config = config
-        self.games_file = folder / "games.jsonl"
-        self.finished: dict[str, GameResult] = {}
 
-    def open(self, fresh: bool = False) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self._lock = (self.folder / ".lock").open("w")  # held until this process ends
-        try:
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise SystemExit(f"Another experiment is running in {self.folder}.")
-        if fresh:  # forget what an earlier run left here
-            for file in ("config.json", "games.jsonl", "report.txt"):
-                (self.folder / file).unlink(missing_ok=True)
-        config_file = self.folder / "config.json"
-        text = json.dumps(self.config, indent=2, sort_keys=True)
-        if config_file.exists():
-            if json.loads(config_file.read_text()) != json.loads(text):
-                raise SystemExit(
-                    f"{self.folder} holds a run with other settings (or the engine code has changed since). "
-                    "Use another --name, or delete that folder to start over."
-                )
-        else:
-            config_file.write_text(text)
-        self._load()
+def match_id(folder: Path, key: str, seed: int) -> str:
+    """A game's leaderboard id, so that a game replayed after a stop counts only once.
 
-    def _load(self) -> None:
-        if not self.games_file.exists():
-            return
-        kept = []
-        for line in self.games_file.read_text().splitlines():
-            try:
-                record = json.loads(line)
-                key = record.pop("key")
-                self.finished[key] = GameResult(**record)
-            except (ValueError, KeyError, TypeError):
-                continue  # a line cut off when the run was stopped: that game is played again
-            kept.append(line)
-        temporary = self.folder / ".games.tmp"
-        temporary.write_text("".join(f"{line}\n" for line in kept))
-        temporary.replace(self.games_file)
-
-    def add(self, key: str, result: GameResult) -> None:
-        self.finished[key] = result
-        with self.games_file.open("a") as file:
-            file.write(json.dumps({"key": key, **asdict(result)}) + "\n")
+    Kept as it always was, so that games submitted before ids were stored in
+    games.jsonl get the same id when uploaded again.
+    """
+    return f"exp:{derive_seed(str(folder), key)}:{seed}"
 
 
 def game_jobs(
@@ -249,8 +229,8 @@ def play_stage(run: Run, title: str, jobs: list[tuple[str, tuple]], workers: int
             futures = [pool.submit(_play, job) for job in waiting]
             for done, future in enumerate(as_completed(futures), start=1):
                 key, result = future.result()
-                on_result(key, result)
-                run.add(key, result)
+                meta = run.add(key, result)  # on file first, so it can be uploaded even if sending fails
+                on_result(key, result, meta)
                 if result.error:
                     print(f"Engine error: {result.error}", file=sys.stderr, flush=True)
                 now = time.monotonic()
@@ -270,8 +250,17 @@ def play_stage(run: Run, title: str, jobs: list[tuple[str, tuple]], workers: int
 # ------------------------------------------------------------------- reports
 
 
-def standings(results: list[GameResult]) -> list[dict[str, Any]]:
-    """Every entrant's record and rating, best first."""
+def fitted_order(results: list[GameResult]) -> list[str]:
+    """Entrants best first, by ratings fitted to all results at once, whatever their order.
+
+    Used to choose the finalists: in a round robin, where everyone met everyone,
+    this is fairer than Elo ratings, which weigh the latest games more.
+    """
+    return [row["label"] for row in fitted_standings(results)]
+
+
+def fitted_standings(results: list[GameResult]) -> list[dict[str, Any]]:
+    """Every entrant's record and fitted rating (with a 95% margin), best first."""
     pairs: dict[tuple[str, str], list[int]] = {}
     for result in results:
         for me, other in ((result.first, result.second), (result.second, result.first)):
@@ -297,22 +286,70 @@ def describe(entrant: Entrant) -> str:
     return " ".join(changed) or "baseline"
 
 
-def table(results: list[GameResult], entrants: dict[str, Entrant]) -> str:
-    width = max(len(label) for label in entrants) + 2
-    lines = [f"{'#':<4}{'engine':<{width}}{'rating':>7}{'±':>5}{'score':>8}{'W':>6}{'D':>6}{'L':>6}  parameters"]
-    for rank, row in enumerate(standings(results), start=1):
+def elo_ratings(played: list[GameResult]) -> elo.Ratings:
+    """Elo ratings as on the leaderboard, after the games in the order given (the order they finished)."""
+    return elo.replay(
+        {
+            "engines": [{"id": result.first}, {"id": result.second}],
+            "winner": result.winner_seat,
+            "played": number,  # keeps the order given
+            "id": f"{number:09d}",
+        }
+        for number, result in enumerate(played)
+    )
+
+
+def standings(results: list[GameResult], ratings: elo.Ratings) -> list[dict[str, Any]]:
+    """The records in ``results`` with the entrants' ``ratings``, best rated first."""
+    records: dict[str, list[int]] = {}
+    for result in results:
+        for me in (result.first, result.second):
+            outcome = 0 if result.winner == me else 1 if result.winner is None else 2
+            records.setdefault(me, [0, 0, 0])[outcome] += 1
+    rows = []
+    for label, (wins, draws, losses) in records.items():
+        rated = ratings.get(label, {"rating": elo.BASE_RATING, "games": 0})
+        rows.append({"label": label, "rating": rated["rating"], "rated_games": int(rated["games"]), "wins": wins,
+                     "draws": draws, "losses": losses, "score": (wins + draws / 2) / (wins + draws + losses)})
+    return sorted(rows, key=lambda row: (-row["rating"], row["label"]))
+
+
+def table(
+    results: list[GameResult], ratings: elo.Ratings, entrants: dict[str, Entrant], marked: frozenset[str] = frozenset()
+) -> str:
+    """Standings with Elo ratings as on the leaderboard, and each entrant's record in ``results``.
+
+    Entrants in ``marked`` get a ``*`` (the finalists, in stage 1).
+    """
+    width = max(len(label) for label in entrants) + 4
+    lines = [f"{'#':<4}{'engine':<{width}}{'rating':>7}{'rated':>7}{'score':>8}{'W':>6}{'D':>6}{'L':>6}  parameters"]
+    for rank, row in enumerate(standings(results, ratings), start=1):
+        name = f"{row['label']} *" if row["label"] in marked else row["label"]
         lines.append(
-            f"{rank:<4}{row['label']:<{width}}{row['rating']:>7.0f}{row['margin']:>5.0f}{row['score']:>8.1%}"
+            f"{rank:<4}{name:<{width}}{row['rating']:>7.0f}{row['rated_games']:>7}{row['score']:>8.1%}"
             f"{row['wins']:>6}{row['draws']:>6}{row['losses']:>6}  {describe(entrants[row['label']])}"
         )
     return "\n".join(lines)
 
 
-def conclusion(results: list[GameResult]) -> str:
-    """Whether the best engine of the final is clearly better than the next ones."""
-    rows = standings(results)
+RATING_NOTE = (
+    "Ratings are Elo ratings as on the leaderboard: everyone starts at 1500 and each game moves\n"
+    f"both players' ratings (K = {elo.K_NEW:g} for the first {elo.NEW_GAMES} games, then {elo.K_ESTABLISHED:g}), "
+    "replayed in the order the games finished.\n'rated' counts the games behind each rating."
+)
+
+
+def conclusion(results: list[GameResult], ratings: elo.Ratings) -> str:
+    """Whether the top scorer of the final is clearly better than the others.
+
+    Judged by score, not rating: in the final everyone met everyone equally
+    often, while Elo ratings weigh the latest games more, so the top few can
+    swap places by chance.
+    """
+    rows = sorted(standings(results, ratings), key=lambda row: (-row["score"], row["label"]))
     best = rows[0]["label"]
-    lines = [f"Best in the final: {best}. Against each of the others (95% interval, openings paired):"]
+    lines = [f"Top scorer in the final: {best} ({rows[0]['score']:.1%}). "
+             "Against each of the others (95% interval, openings paired):"]
     for row in rows[1:]:
         openings: dict[int, list[float]] = {}
         for result in results:
@@ -387,34 +424,33 @@ def main(argv: list[str] | None = None) -> int:
         for entrant in entrants
     }
     name = args.name or ("quick" if args.quick else "main")
-    folder = EXPERIMENTS_DIR / name
+    folder = experiment_folder(name)
     run = Run(folder, {**size, "seed": args.seed, "setup": setup,
-                       "entrants": [asdict(entrant) for entrant in entrants], "identities": identities})
+                       "entrants": [asdict(entrant) for entrant in entrants], "identities": identities},
+              lambda key, result: match_id(folder, key, result.seed))
     run.open(fresh=args.quick)
 
     reporter = None if args.quick or args.no_submit else MatchReporter(args.server)
 
-    def submit(key: str, result: GameResult) -> None:
-        if reporter is None:
-            return
-        sides = [
-            {**identities[label], "performance": performance}
-            for label, performance in zip((result.first, result.second), result.performance)
-        ]
-        # The id makes a game that is replayed after a stop count only once.
-        identifier = f"exp:{derive_seed(str(folder), key)}:{result.seed}"
-        match = build_match(sides, result.winner_seat, result.reason, result.turns, setup, "tournament",
-                            run=f"Experiment {name}", id=identifier)
-        reporter.submit(match)
+    def submit(key: str, result: GameResult, meta: dict[str, Any]) -> None:
+        if reporter is not None:
+            reporter.submit(result_match(result, identities, setup, leaderboard_run(name), meta))
 
     signal.signal(signal.SIGTERM, _interrupt)
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, _interrupt)  # the terminal was closed
     try:
         first = play_stage(run, "Stage 1 (everyone)", first_jobs, args.jobs, submit)
-        ranked = [row["label"] for row in standings(first) if by_label[row["label"]].engine == "alphabeta"]
+        ranked = [label for label in fitted_order(first) if by_label[label].engine == "alphabeta"]
         finalists = [by_label[label] for label in ranked[: size["finalists"]]]
-        report = ["STAGE 1: round robin of every engine", "(the best go to the final)", "", table(first, by_label)]
+        report = [
+            "STAGE 1: round robin of every engine",
+            f"(* the best {size['finalists']} alpha-beta engines go to the final. They are chosen by ratings fitted",
+            "to all of stage 1 at once, which do not depend on the order of the games, so they need not",
+            "be the top rated below.)",
+            "", RATING_NOTE, "",
+            table(first, elo_ratings(run.in_played_order(1)), by_label, frozenset(e.label for e in finalists)),
+        ]
         (folder / "report.txt").write_text("\n".join(report) + "\n")
         print("\n" + "\n".join(report), flush=True)
 
@@ -423,11 +459,15 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print(f"\nStopped with {len(run.finished)} games saved. Run the same command to carry on.", flush=True)
         return 130
+    finally:
+        run.close()
 
     final_entrants = {entrant.label: entrant for entrant in finalists}
+    overall = elo_ratings(run.in_played_order(1, 2))  # carrying on from stage 1, as on the leaderboard
     ending = [
-        "", "STAGE 2: the final, on new openings", "", table(final, final_entrants), "",
-        conclusion(final), summarize(finalists, final),
+        "", "STAGE 2: the final, on new openings",
+        "(ratings after both stages; records from the final only)", "", table(final, overall, final_entrants), "",
+        conclusion(final, overall), summarize(finalists, final),
     ]
     text = "\n".join(report + ending)
     (folder / "report.txt").write_text(text + "\n")

@@ -1,0 +1,51 @@
+/* The Tournaments and Experiments pages. Cards and tables come from leaderboard.css. */
+.run-form { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.run-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.run-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.run-field input, .run-field select { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 7px; background: #10130f; color: var(--text); font: 12px "DM Sans", sans-serif; }
+.run-field input:focus, .run-field select:focus { border-color: #68794b; outline: none; }
+.run-field input:disabled { opacity: .5; }
+.run-field small { color: var(--muted); font-size: 10px; }
+.run-engines { margin: 0; padding: 0; border: 0; }
+.run-engines legend { margin-bottom: 8px; }
+.engine-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.engine-choice { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-raised); font-size: 12px; cursor: pointer; }
+.engine-choice:has(input:checked) { border-color: #68794b; background: #232b1b; }
+.run-advanced summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+.run-quick { align-items: flex-start; }
+.run-form-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.run-form-footer .lb-note { margin: 0; }
+
+.run-list td { white-space: nowrap; }
+.run-name { color: var(--text); font-weight: 600; }
+.run-name:hover { color: var(--lime); }
+.run-row-actions { text-align: right; }
+.run-row-actions .button { padding: 6px 10px; }
+.run-progress-cell { min-width: 220px; }
+.run-progress { display: flex; align-items: center; gap: 10px; }
+.run-progress-label { flex: none; width: 60px; color: var(--muted); font-size: 11px; }
+.run-bar { flex: 1; min-width: 80px; height: 8px; border-radius: 4px; background: #2a3028; overflow: hidden; }
+.run-bar-fill { display: block; height: 100%; background: var(--lime); transition: width .4s; }
+.run-progress-text { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.run-progress-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
+
+.run-status { display: inline-block; padding: 3px 7px; border-radius: 4px; font: 500 10px "DM Mono", monospace; letter-spacing: .06em; text-transform: uppercase; background: #2a3028; color: var(--muted); }
+.run-status.running, .run-status.starting { background: #d3f36b1c; color: var(--lime); }
+.run-status.finished { background: #2b3a4f; color: #b9d3ff; }
+.run-status.failed { background: #321f1b; color: #ffb9aa; }
+
+.run-detail .lb-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.run-back { color: var(--muted); font-size: 12px; }
+.run-back:hover { color: var(--lime); }
+.run-detail h2 { margin-top: 6px; }
+.run-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.run-settings { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 10px; font-size: 12px; }
+.run-settings dt { color: var(--muted); }
+.run-settings dd { margin: 0; overflow-wrap: anywhere; }
+.run-subhead { margin: 18px 0 8px; font: 600 13px "Space Grotesk", sans-serif; }
+.run-stage .lb-table td:nth-child(2) { font-weight: 600; }
+.run-detail td.winner { color: var(--lime); font-weight: 600; }
+.run-detail td.result { white-space: nowrap; }
+.run-text { margin-top: 14px; }
+.run-text summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.run-text pre { max-height: 420px; overflow: auto; margin: 8px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #10130f; color: #c9d0c2; font: 11px/1.5 "DM Mono", monospace; white-space: pre; }

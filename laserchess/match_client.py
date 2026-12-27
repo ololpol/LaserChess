@@ -38,6 +38,7 @@ class MatchReporter:
         self.data_dir = data_dir or DEFAULT_PATH.parent
         self.queue = self.data_dir / QUEUE_NAME
         self.sent = self.queued = self.lost = 0
+        self.already = 0  # of those sent, how many the server had recorded before
         self._retry_at = 0.0
         self._problem = ""
         self._opener = build_opener(ProxyHandler({}))  # the server is local; never go through a proxy
@@ -63,8 +64,10 @@ class MatchReporter:
         try:
             request = Request(f"{url}/matches", json.dumps(match).encode(), {"Content-Type": "application/json"})
             with self._opener.open(request, timeout=TIMEOUT_SECONDS) as response:
-                if "recorded" in json.load(response):
+                reply = json.load(response)
+                if "recorded" in reply:
                     self._problem = ""
+                    self.already += reply["recorded"] is False
                     return True
             self._report(f"{url} is not a Laser Chess server that records matches")
         except HTTPError as error:
@@ -107,6 +110,8 @@ class MatchReporter:
 
     def summary(self) -> str:
         parts = [f"{self.sent} sent to the server"]
+        if self.already:
+            parts[0] += f" ({self.already} of them were already recorded)"
         if self.queued:
             parts.append(f"{self.queued} queued in {self.queue}")
         if self.lost:

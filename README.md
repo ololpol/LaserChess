@@ -14,15 +14,25 @@ By default it listens on `http://127.0.0.1:8000` (or the next free port; the add
 
 Stop it with Ctrl+C. Ctrl+Z only suspends it, leaving the port and the saved games locked.
 
-### Engine leaderboard
+### Player accounts
 
-**Leaderboard** (`/leaderboard`) lists every [saved engine](#saved-engines), with rating, record, score range, game length, time per move, depth and speed. It can be filtered by board, run and source; select an engine for its settings and results against each opponent.
+**Log in** (top right of every page) creates an account or logs in to one. Names have 3 to 30 letters, digits, `-` or `_` and ignore capitals; passwords need at least 8 characters. Each browser tab has its own login, so two tabs can be logged in as two accounts, for example to play yourself. A tab stays logged in through reloads; a new tab starts as the latest login in the browser. **Switch** logs the tab in as another account, and **Log out** logs out only that tab. A login lasts 30 days.
 
-A match counts only when both sides are saved engines, identified by type, options and code. Other matches stay stored, and appear once matching engines are saved. Matches come from three places, all in the [standard format](#submit-a-match-result):
+- When logged in, **New game** and **Change** offer **You** for a side. That side then belongs to your account: only you can move for it, take moves back, or hand it to someone else. Other people who open the game see *Their move* while it is your turn. To play someone else, start the game and send them its ID; they log in and choose **You** for the other side under **Change**.
+- **Guest player** is a side anyone can move for, as before logging in.
+- While a rated game is under way, the **Players** panel shows each side's rating and how it would change on a win, draw or loss, by the same rules the leaderboard applies when the result is recorded. They use the ratings as they are at that moment, so other games finishing first can shift them slightly. The game state's `rating_stakes` has the same numbers.
+- Accounts are stored with the games, in `saved_games/games.sqlite3`. Passwords are kept as salted scrypt hashes, and a login as a hash of its token. The page keeps the token in the tab's session storage and sends it in an `Authorization` header, not a cookie, because cookies are shared by all tabs.
+- The server speaks plain HTTP, so across a network passwords travel unencrypted. Use accounts to tell players apart on a trusted network, not as real security.
 
-- **Games on the server** where engines control both sides from the first move to the last. A human move, an undo or a change of engine takes the game out of the running. Draws follow the [game's rules](#setup-schema-and-mechanics).
+### Leaderboard
+
+**Leaderboard** (`/leaderboard`) lists every [saved engine](#saved-engines) and every player account, with rating, record, score range, game length, time per move, depth and speed. It can be filtered by board, run and source; select an engine or player for its details and results against each opponent.
+
+A match counts only when both sides are saved engines (identified by type, options and code) or player accounts. Players and engines are rated together, so a game between a player and an engine moves both ratings. Other matches stay stored, and appear once matching engines are saved. Matches come from three places, all in the [standard format](#submit-a-match-result):
+
+- **Games on the server** where each side is an engine or a logged-in player, unchanged from the first move to the last. The Players panel says whether a game is rated. A guest move, an undo, a change of player or engine, or a hint asked for by the player on move takes the game out of the running (the page warns before an undo or a hint does). A game with one account on both sides is not rated. Draws follow the [game's rules](#setup-schema-and-mechanics).
 - **Tournaments** (`python3 -m laserchess.tournament`) submit each game as it finishes. Name an experiment with `--run "..."` to filter by it or delete it later, and use `--no-submit` for throwaway runs. While no server can be reached, results wait in `saved_games/pending_matches` and are added when the server starts or the leaderboard is opened.
-- **Anything else** that posts to `POST /matches`.
+- **Anything else** that posts to `POST /matches`. Only engines can be submitted this way: results for player accounts only come from games on the server.
 
 What counts as one engine:
 
@@ -30,7 +40,12 @@ What counts as one engine:
 - The fingerprint follows functions, classes and constants in the same module, but not helpers imported from other modules, nor changes to the game rules. After changing those, start a new run and filter by it, or override `Engine.identity()`.
 - The server identifies code as it was when loaded, so restart it after editing an engine.
 
-Ratings are fitted to all results in the current filters at once (Elo scale, a draw is half a win, with a small prior towards 1500), so game order does not matter. Each has a 95% confidence range relative to the average engine shown; it treats games as independent, so for comparing two engines the tournament's paired intervals are the better measure. An engine's games against itself are not rated. Score ranges are 95% Wilson intervals, which are conservative when there are draws. Speeds measured with `--jobs` above 1 are lower than on an idle machine.
+Ratings work as in rated chess (`laserchess/elo.py`):
+
+- Everyone starts at 1500. When a match is recorded, each side gains `K × (score − expected)`, where the score is 1, ½ or 0 and the expected score comes from the two ratings (`1 / (1 + 10^((theirs − mine) / 400))`). K is 40 for an engine's or player's first 20 rated matches ("few games" on the leaderboard) and 20 afterwards. So beating a stronger opponent gains more, and the order of matches matters.
+- Ratings are stored with the matches and updated in the same transaction. They count every recorded match, on every board and run, including matches against engines that are not saved; the filters only change the records shown.
+- Deleting matches does not change ratings. **Recompute ratings** on the leaderboard (or `POST /ratings/recompute`) starts everyone again at 1500 and replays every stored match, oldest first by the time it was played. Matches with exactly the same time are replayed in order of their match id, so recomputing always gives the same ratings. A result that arrives late (for example from the tournament queue) is applied when it arrives, so recomputing can then move ratings slightly.
+- An engine's games against itself are not rated. For comparing two engines precisely, the tournament's paired intervals are the better measure. Score ranges are 95% Wilson intervals, which are conservative when there are draws. Speeds measured with `--jobs` above 1 are lower than on an idle machine.
 
 ### Saved games
 
@@ -86,7 +101,7 @@ All request and response bodies use JSON.
 
 `POST /games`
 
-Send `{}` to use the example setup, or send a custom setup. Optionally add `controllers` to choose who plays each side (unlisted players are human). `name` is a [saved engine](#saved-engines), as used by the web page; scripts may instead send `engine` (a type) and `options`, which saves nothing:
+Send `{}` to use the example setup, or send a custom setup. Optionally add `controllers` to choose who plays each side (unlisted players are human). A logged-in request may put its own account on a human side with `{"type": "human", "account": "alice"}`; only that login can then move for the side. `name` is a [saved engine](#saved-engines), as used by the web page; scripts may instead send `engine` (a type) and `options`, which saves nothing:
 
 ```json
 {"controllers": {"blue": {"type": "engine", "name": "greedy"}}}
@@ -174,7 +189,18 @@ The response is the initial game state, including its generated `id`. Coordinate
 - An engine is identified by exactly the `engine`, `options` and `version` sent. From Python, `laserchess.matches.participant(engine)` gives these as the server and tournament do, and `laserchess.match_client.MatchReporter` submits with the offline queue.
 - Returns 201 with `{"id", "recorded": true}`, or 200 with `"recorded": false` if that `id` was already recorded, so retries are safe.
 
-`GET /matches` returns the number of matches. `GET /matches/stats` returns the leaderboard (optional `board`, `run`, `source` and `since` parameters). `DELETE /matches` with one of `{"id"}`, `{"run"}` or `{"engine"}` (a leaderboard id) deletes matches.
+In games on the server, a side may also be a player's account: `{"account": "alice"}`. `POST /matches` refuses those.
+
+`GET /matches` returns the number of matches. `GET /matches/stats` returns the leaderboard (optional `board`, `run`, `source` and `since` parameters). `DELETE /matches` with one of `{"id"}`, `{"run"}` or `{"engine"}` (a leaderboard id) deletes matches; ratings are kept. `POST /ratings/recompute` with `{}` (JSON and a local host, like deleting) rebuilds every rating from the stored matches and returns `{"matches", "rated"}`.
+
+### Accounts
+
+- `POST /account/register` or `POST /account/login` with `{"name", "password"}` returns `{"account": {"name"}, "token", "expires_in"}`. Send the token as `Authorization: Bearer <token>` to act as that account. A wrong name or password gives 401 and a taken name 409. Like saving a board, these need `Content-Type: application/json` and a local host.
+- `POST /account/new-tab` with `{}` and a valid token returns a separate token for the same account, so it can be logged out on its own.
+- `POST /account/logout` with `{}` ends the login whose token is sent.
+- `GET /account` returns `{"account": {"name"}}`, or `{"account": null}` when not logged in.
+
+A request acting for a side that belongs to another account (a move, `engine-move` that applies, `undo`, handing the side over in `controllers`) gets 403. The game state's `rated` says whether the game will still count on the leaderboard.
 
 ### List or delete games
 
@@ -359,11 +385,13 @@ The server can only use such an engine if the module is also imported at startup
 
 An engine that raises an error, returns an illegal action or takes longer than `--move-timeout` seconds (default 60, or twice its `time_limit` if more) loses that game by `engine-error`, and the tournament carries on. Time limits on a response need Unix signals, so there are none on Windows. `--json` is rewritten after every game.
 
-Each pair plays each of `--openings` openings (default 10) twice, once from each side. An opening is `--random-openings` random actions (default 2) from the board's starting position; one is thrown away if it captures a king or lets the first engine capture one at once. Engines get a new seed in every game, replacing any saved one. Openings and engine seeds follow from `--seed`, which is random and printed unless given, so a run can be repeated (time-limited searches may still differ).
+Each pair plays each of `--openings` openings (default 10) twice, once from each side. Games are played in rounds (the circle method used for round-robin pairings): in each round every engine plays once as the first mover and once as the second, and engines that sat out a round play first in the next. So at any point of a run, including one stopped early, no engine has played more than one game more than another (two with an odd number of engines, one of which sits out each round), and ratings that change after every game treat them alike. With `--jobs` above 1, games finish slightly out of order, so the counts can briefly differ by a few more. An opening is `--random-openings` random actions (default 2) from the board's starting position; one is thrown away if it captures a king or lets the first engine capture one at once. Engines get a new seed in every game, replacing any saved one. Openings and engine seeds follow from `--seed`, which is random and printed unless given, so a run can be repeated (time-limited searches may still differ).
 
 The standings show Elo differences with 95% confidence intervals, for each engine against the field and for each pairing, treating an opening's two games as one observation. Choose `--openings` before a run: stopping or extending when the result looks right makes the intervals too narrow. As a rough guide, a pairing of 100 games can show a difference of about 70 Elo, and 400 games about 35.
 
-Draws follow the game's rules; `--quiet-limit N` overrides the board's `draw_after_quiet_moves`. Results go to the [leaderboard](#engine-leaderboard) unless `--no-submit` is given; `--run NAME` labels them and `--server URL` picks the server. Other flags: `--setup NAME_OR_FILE.json` (built-in or saved board, or a file), `--import MODULE_OR_FILE` (to register engines/evaluators), `--seed`, `--json RESULTS.json`. Tournaments support two-player setups.
+Every tournament is kept in `tournaments/<run name>/`: `config.json` (board, seed, openings, and each engine's exact leaderboard identity), `games.jsonl` (one line per game, in the order they finished, with its match id and finish time) and `report.txt` (the printed standings). `--run NAME` names it; the default is the date and time. A name given with `--run` can only be used once.
+
+Draws follow the game's rules; `--quiet-limit N` overrides the board's `draw_after_quiet_moves`. Results go to the [leaderboard](#leaderboard) unless `--no-submit` is given; `--run NAME` labels them and `--server URL` picks the server. Other flags: `--setup NAME_OR_FILE.json` (built-in or saved board, or a file), `--import MODULE_OR_FILE` (to register engines/evaluators), `--seed`, `--json RESULTS.json`. Tournaments support two-player setups.
 
 ### Evaluator experiment
 
@@ -375,7 +403,29 @@ python3 -m laserchess.experiment --estimate --jobs 6  # about 20 minutes: predic
 python3 -m laserchess.experiment --jobs 6             # the full run
 ```
 
-The report is written to `experiments/main/report.txt`. Ctrl+C stops the run; the same command carries on where it stopped. See `--help` for the sizes and other options.
+Games are scheduled in rounds as in tournaments, so all engines of a stage have played about as many games at any point. The report is written to `experiments/main/report.txt`, and every game to `experiments/main/games.jsonl`. Its ratings are the [leaderboard's Elo ratings](#leaderboard), replayed in the order the games finished (stage 2 carries on from stage 1, as on the leaderboard), so they match what the leaderboard shows for the experiment's games. The finalists, marked `*`, are chosen by ratings fitted to all of stage 1 at once, which do not depend on the order of the games; and the conclusion compares the final's top scorer with each other finalist, pairing each opening's two games. Ctrl+C stops the run; the same command carries on where it stopped. See `--help` for the sizes and other options.
+
+### Tournaments and experiments in the browser
+
+**Tournaments** (`/tournaments`) and **Experiments** (`/experiments`) start and follow runs without the command line:
+
+- **New tournament**: a name, the board, the saved engines that take part, the number of openings and how many games to play at once; under *More settings* the random opening moves, seed, draw limit and move timeout. **New experiment**: its name (a folder under `experiments/`), board, search depth, stage sizes, seed and games at once; *Quick check* runs a tiny experiment named `quick`. Both show how many games the settings make, and can send results to the leaderboard as games finish.
+- The list shows every stored run, including ones started from the command line, with its status (*Starting*, *Running*, *Stopped*, *Finished* or *Failed*) and progress. Select one for its progress per stage, settings, standings (with the leaderboard's Elo ratings, per stage for experiments), latest games, report and, for runs started from the page, the script's output. The page updates every few seconds while something is running.
+- **Stop** ends a run and keeps the games it finished; a game under way is left out. **Resume** carries on a stopped experiment where it stopped, with the same settings. Tournaments cannot be resumed.
+- Runs are separate processes, so they keep going when the page is closed or the server stops (they are then no longer shown as started from the page, and their output is only in the log). Their output is in `saved_games/run_logs/`.
+- The API: `GET /runs/tournament` or `/runs/experiment` lists runs; `GET /runs/<kind>/<id>` is one run; `POST /runs/<kind>` starts one; `POST /runs/<kind>/<id>/stop` and `POST /runs/experiment/<id>/resume`. Like changing saved files, starting and stopping need `Content-Type: application/json` and a local host.
+
+### Uploading stored results
+
+`python3 -m laserchess.upload` sends a kept tournament or experiment to the leaderboard, for example one played with `--no-submit`:
+
+```sh
+python3 -m laserchess.upload --list                                       # what is stored
+python3 -m laserchess.upload tournament "Tournament 2026-12-27 17:05:03"  # by its run name
+python3 -m laserchess.upload experiment main                              # by its --name
+```
+
+Uploading twice is harmless: every game has a fixed id, and the leaderboard ignores games it already has (the summary says how many). Games keep the time they finished. Ratings take new games in the order they arrive, so after uploading older games, **Recompute ratings** replays every match in the order played. If no server is running, results are queued until it starts. Games of experiments run before ids were kept get the id they were first sent with; that id includes the project's folder path, so after moving the project, upload such an experiment only if it is not on the leaderboard yet.
 
 ## Sample board
 

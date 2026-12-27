@@ -1,6 +1,6 @@
 "use strict";
 
-/* The engine leaderboard page. The numbers come from GET /matches/stats. */
+/* The leaderboard page, for engines and players' accounts. The numbers come from GET /matches/stats. */
 (() => {
   const M = LeaderboardModel;
   const POLL_MS = 10_000;
@@ -26,6 +26,7 @@
     tooltip: byId("tooltip"),
     clearFilters: byId("clear-filters"),
     deleteRun: byId("delete-run"),
+    recompute: byId("recompute"),
   };
   const filters = {
     board: { select: byId("filter-board"), all: "All boards" },
@@ -33,8 +34,8 @@
     source: { select: byId("filter-source"), all: "All sources" },
   };
   const COLUMNS = [
-    { key: "name", text: "Engine", className: "engine-cell", ascending: true },
-    { key: "rating", text: "Rating", className: "number", title: "Elo scale; 1500 is the average" },
+    { key: "name", text: "Engine / player", className: "engine-cell", ascending: true },
+    { key: "rating", text: "Rating", className: "number", title: "Elo rating, updated after every match. Everyone starts at 1500." },
     { key: "games", text: "Games", className: "number" },
     { key: "wins", text: "Win / draw / loss", className: "wdl", title: "Sorts by the share of games won" },
     { key: "score", text: "Score", className: "score", title: "A win is 1 and a draw is ½" },
@@ -65,7 +66,13 @@
   function showError(message, background = false) {
     elements.notice.textContent = message;
     elements.notice.hidden = !message;
+    elements.notice.classList.remove("success");
     state.connectionError = background && Boolean(message);
+  }
+
+  function showSuccess(message) {
+    showError(message);
+    elements.notice.classList.add("success");
   }
 
   async function request(path, options = {}) {
@@ -150,7 +157,7 @@
     const rated = engines.filter((row) => row.rating !== null);
     elements.tiles.replaceChildren(
       tile("Matches", totals.matches.toLocaleString(), totals.matches === totals.all_matches ? "All recorded" : `of ${totals.all_matches.toLocaleString()} recorded`),
-      tile("Engines compared", String(rated.length), rated.length ? `Top: ${state.names.get(rated[0].id).title}` : "None rated yet"),
+      tile("Rated", String(rated.length), rated.length ? `Top: ${state.names.get(rated[0].id).title}` : "None rated yet"),
       tile("Draws", totals.matches ? M.percent(totals.draws / totals.matches) : M.NOTHING, totals.matches ? `${totals.draws} of ${totals.matches} matches` : "Of all matches"),
       tile("First-mover score", M.percent(M.scoreOf(first, draws, second)), totals.matches ? `${first} won moving first, ${second} second` : "50% is an even board"),
     );
@@ -163,7 +170,7 @@
     elements.startTitle.textContent = filtered ? "No matches fit these filters" : "No matches yet";
     elements.startText.textContent = filtered
       ? "Clear the filters to see every match."
-      : "Only saved engines are listed. Set both sides of a game to engines, or run a tournament from the project folder:";
+      : "Saved engines and player accounts are listed. Play a game as your account against an engine, set both sides of a game to engines, or run a tournament from the project folder:";
     elements.startCommand.hidden = filtered;
   }
 
@@ -253,12 +260,9 @@
       rating.append(M.NOTHING);
     } else {
       rating.append(element("span", "rating", String(Math.round(row.rating))));
-      const margin = element("span", "margin", ` ±${Math.round(row.rating_margin)}`);
-      margin.title = "95% confidence, relative to the average engine shown";
-      rating.append(margin);
       if (row.provisional) {
         const few = element("span", "few", "few games");
-        few.title = "Under 20 games: this rating can still move a lot.";
+        few.title = `${row.rated_games} rated ${row.rated_games === 1 ? "match" : "matches"}: until 20, each result moves this rating twice as much.`;
         rating.append(few);
       }
     }
@@ -286,6 +290,13 @@
     return list;
   }
 
+  /** For a player's account: it has no settings, so show who it is. */
+  function playerBlock(row) {
+    const block = element("section", "", element("h3", "", "Player"), facts([["account", row.account]]));
+    block.append(element("p", "lb-note", "Rated from games on this server played as this account, from the first move to the last without undo or hints."));
+    return block;
+  }
+
   function detailsRow(row) {
     const changed = new Set(M.changedParameters(row, state.data).map(([key]) => key));
     const settings = [["engine", row.engine]];
@@ -299,8 +310,8 @@
     settings.push(["code", row.version || "not given"]);
     const aliases = row.labels.filter((label) => label !== (row.name || row.label));
     if (aliases.length) settings.push(["also called", aliases.join(", ")]);
-    const settingsBlock = element("section", "", element("h3", "", "Settings"), facts(settings));
-    if (changed.size) settingsBlock.append(element("p", "lb-note", "Green values differ from the evaluator's current defaults."));
+    const settingsBlock = row.account ? playerBlock(row) : element("section", "", element("h3", "", "Settings"), facts(settings));
+    if (changed.size && !row.account) settingsBlock.append(element("p", "lb-note", "Green values differ from the evaluator's current defaults."));
 
     const record = [];
     for (const [label, result] of [["moving first", row.as_first], ["moving second", row.as_second]]) {
@@ -308,6 +319,7 @@
     }
     for (const [reason, amount] of Object.entries(row.endings)) record.push([M.reason(reason).toLowerCase(), String(amount)]);
     if (row.self_play) record.push(["against itself", `${row.self_play} (not rated)`]);
+    if (row.rating !== null) record.push(["rated matches", `${row.rated_games} (all boards and runs)`]);
     if (row.last_played) record.push(["last played", M.ago(row.last_played, state.data.now)]);
     const recordBlock = element("section", "", element("h3", "", "Record (win / draw / loss)"), facts(record));
 
@@ -334,12 +346,12 @@
 
     const details = element("div", "details", settingsBlock, recordBlock, versus);
     if (row.games || row.self_play) {
-      const remove = element("button", "button button-outline danger", "Delete all matches of this engine");
+      const remove = element("button", "button button-outline danger", `Delete all matches of this ${row.account ? "player" : "engine"}`);
       remove.type = "button";
       remove.dataset.focus = `delete:${row.id}`;
       remove.addEventListener("click", () => deleteMatches(
         { engine: row.id },
-        `Delete every match that ${state.names.get(row.id).title} played, on every board and run? Its opponents lose those games too. This cannot be undone.`,
+        `Delete every match that ${state.names.get(row.id).title} played, on every board and run? Its opponents lose those games too. This cannot be undone.\n\nRatings keep the effect of these matches until you recompute them.`,
       ));
       details.append(element("div", "details-actions", remove));
     }
@@ -354,7 +366,7 @@
     if (!elements.showUnplayed.checked) rows = rows.filter((row) => row.games || row.self_play);
     const lines = rows.flatMap((row) => (row.id === state.openId ? [engineRow(row), detailsRow(row)] : [engineRow(row)]));
     if (!lines.length) {
-      const cell = element("td", "lb-note", "No engines have games here.");
+      const cell = element("td", "lb-note", "No engines or players have games here.");
       cell.colSpan = COLUMNS.length;
       lines.push(element("tr", "", cell));
     }
@@ -531,6 +543,24 @@
     }
   }
 
+  /** Start everyone at 1500 again and replay every stored match in the order played. */
+  async function recomputeRatings() {
+    const question = "Recompute every rating from the stored matches?\n\n"
+      + "Everyone starts again at 1500 and all stored matches are replayed, oldest first. "
+      + "Deleted matches then stop counting. This replaces the current ratings.";
+    if (!window.confirm(question)) return;
+    elements.recompute.disabled = true;
+    try {
+      const result = await request("/ratings/recompute", { method: "POST", body: "{}" });
+      showSuccess(`Ratings recomputed from ${result.matches.toLocaleString()} matches.`);
+      await load({ changed: true });
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      elements.recompute.disabled = false;
+    }
+  }
+
   function init() {
     const asked = new URL(window.location.href).searchParams;
     for (const [key, { select }] of Object.entries(filters)) {
@@ -540,8 +570,9 @@
     elements.clearFilters.addEventListener("click", () => setFilter({ board: "", run: "", source: "" }));
     elements.deleteRun.addEventListener("click", () => deleteMatches(
       { run: state.selected.run },
-      `Delete every match in "${state.selected.run}", on every board? This cannot be undone.`,
+      `Delete every match in "${state.selected.run}", on every board? This cannot be undone.\n\nRatings keep the effect of these matches until you recompute them.`,
     ));
+    elements.recompute.addEventListener("click", recomputeRatings);
     elements.showUnplayed.addEventListener("change", render);
     window.addEventListener("scroll", hideTip, true);
     document.addEventListener("keydown", (event) => {

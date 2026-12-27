@@ -164,7 +164,7 @@ h1, h2, h3, p { margin-top: 0; }
 .dialog-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
 .dialog-heading h2 { margin: 6px 0 0; font: 600 22px "Space Grotesk", sans-serif; letter-spacing: -.03em; }
 .field { display: flex; flex-direction: column; gap: 7px; }
-.new-game-dialog select, .new-game-dialog input[type="text"], .new-game-dialog input[type="number"] { width: 100%; padding: 9px 10px; color: var(--text); background: #10130f; border: 1px solid var(--line); border-radius: 7px; outline: none; font: 12px "DM Sans", sans-serif; }
+.new-game-dialog select, .new-game-dialog input[type="text"], .new-game-dialog input[type="number"], .new-game-dialog input[type="password"] { width: 100%; padding: 9px 10px; color: var(--text); background: #10130f; border: 1px solid var(--line); border-radius: 7px; outline: none; font: 12px "DM Sans", sans-serif; }
 .new-game-dialog select:focus, .new-game-dialog input:focus { border-color: #68794b; }
 .sides-label { margin: 20px 0 8px; }
 .player-rows { display: flex; flex-direction: column; gap: 8px; }
@@ -243,3 +243,25 @@ h1, h2, h3, p { margin-top: 0; }
   .playback { margin-left: 0; }
   .player-row-main { grid-template-columns: 1fr; gap: 7px; }
 }
+
+/* Account: the top bar's login and the log in form. */
+.topbar { gap: 14px; }
+.topbar .brand { margin-right: auto; }
+.account-bar { display: flex; align-items: center; gap: 10px; }
+.account-name { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; color: var(--lime); font: 500 12px "DM Mono", monospace; }
+.account-dialog { width: min(400px, calc(100vw - 32px)); }
+.account-field + .account-field { margin-top: 12px; }
+.side-account { color: var(--lime); }
+.rated-note { margin: 10px 0 0; font-size: 11px; color: var(--muted); }
+.rated-note.rated { color: var(--lime); }
+.notice.success { border-color: #4f6a2c; background: #1f2a15; color: var(--lime); }
+
+/* A rated game's stakes under each side in the Players panel. */
+.side-block { display: flex; flex-direction: column; gap: 4px; }
+.side-stakes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-left: 19px; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.stakes-rating { color: var(--text); font: 500 11px "DM Mono", monospace; }
+.stakes-part strong { font-weight: 600; }
+.stakes-win { color: var(--lime); }
+.stakes-draw { color: #c9d0c2; }
+.stakes-loss { color: #ffb9aa; }
+.stakes-few { padding: 1px 5px; border-radius: 4px; background: #2a3028; }

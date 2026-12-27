@@ -114,7 +114,11 @@ async function request(path, options = {}) {
   try {
     response = await fetch(path, {
       ...options,
-      headers: { "Content-Type": "application/json", ...options.headers },
+      headers: {
+        "Content-Type": "application/json",
+        ...(typeof Account === "undefined" ? {} : Account.headers()),
+        ...options.headers,
+      },
     });
   } catch {
     throw new Error(OFFLINE_MESSAGE); // no status: there was no response
@@ -161,7 +165,26 @@ function isThinking() {
 
 function describeController(player) {
   const controller = controllerOf(player);
-  return controller.type === "engine" ? `${controller.name || controller.engine} engine` : "human";
+  if (controller.type === "engine") return `${controller.name || controller.engine} engine`;
+  if (controller.account) return isMine(player) ? `${controller.account} (you)` : controller.account;
+  return "guest";
+}
+
+/** Whether the logged-in player sits on this side. */
+function isMine(player) {
+  return typeof Account !== "undefined" && Account.isMe(controllerOf(player).account);
+}
+
+/** A human side that belongs to someone else's account, so this page cannot move for it. */
+function isOthersSide(player) {
+  const controller = controllerOf(player);
+  return controller.type === "human" && Boolean(controller.account) && !isMine(player);
+}
+
+/** Players who may take back moves: anyone, unless accounts sit in the game. */
+function mayUndo() {
+  const seated = state.game.players.filter((player) => controllerOf(player).account);
+  return !seated.length || seated.some(isMine);
 }
 
 function findPiece(id) {
@@ -191,7 +214,8 @@ function showView(view) {
     state.selectedId = null;
   }
   state.game = game;
-  state.actions = actions;
+  // The server would refuse moves for another player's side, so do not offer them.
+  state.actions = isOthersSide(game.current_player) ? [] : actions;
   state.history = history;
   if (!actions.some((action) => action.piece_id === state.selectedId)) state.selectedId = null;
   render();
@@ -346,6 +370,8 @@ function currentHint() {
 }
 
 async function askForHint() {
+  if (state.game.rated && isMine(state.game.current_player)
+      && !window.confirm("Using a hint makes this game unrated. Ask for one anyway?")) return;
   const key = positionKey();
   const { id, revision } = state.game;
   const engine = elements.hintEngine.value;
@@ -547,6 +573,8 @@ function renderTurn() {
       "engine-error": `Engine error: ${game.current_player} lost`,
     }[game.end_reason] || "Game complete";
     [message, badge] = [outcome ? `${why}, recorded on the leaderboard` : why, "GAME OVER"];
+  } else if (isOthersSide(game.current_player)) {
+    [message, badge] = [`Waiting for ${controllerOf(game.current_player).account} to move`, "THEIR MOVE"];
   } else if (isEngineTurn()) {
     const controller = controllerOf(game.current_player);
     const engine = controller.name || controller.engine;
@@ -575,9 +603,11 @@ function renderToolbar() {
   const thinking = isThinking();
   const anyEngine = game.players.some((player) => controllerOf(player).type === "engine");
 
-  elements.undo.disabled = state.busy || game.turn === 0;
+  elements.undo.disabled = state.busy || game.turn === 0 || !mayUndo();
+  elements.undo.title = mayUndo() ? "Take back your last move and any engine replies to it" : "Only the players in this game can take back moves";
 
-  elements.hintTools.hidden = game.game_over || engineTurn || !elements.hintEngine.options.length;
+  const othersTurn = isOthersSide(game.current_player);
+  elements.hintTools.hidden = game.game_over || engineTurn || othersTurn || !elements.hintEngine.options.length;
   const searching = state.hintPendingKey === positionKey();
   elements.hintButton.disabled = state.busy || searching || !state.actions.length;
   elements.hintButton.textContent = searching ? "Thinking…" : "Hint";
@@ -617,16 +647,50 @@ function renderControls() {
   elements.changePlayers.disabled = state.busy;
 }
 
+/** A rating change as shown: whole points, with a sign. */
+function ratingChange(value) {
+  const points = Math.round(value);
+  return points > 0 ? `+${points}` : points < 0 ? `−${-points}` : "±0";
+}
+
+/** A rated game's stakes for one side: its rating now, and what each result would do to it. */
+function stakesLine(stakes) {
+  const line = Panels.element("div", "side-stakes");
+  const rating = Panels.element("span", "stakes-rating", `${Math.round(stakes.rating)}`);
+  rating.title = `Rating now, after ${stakes.rated_games} rated ${stakes.rated_games === 1 ? "match" : "matches"}`;
+  line.append(rating);
+  for (const [result, label] of [["win", "Win"], ["draw", "Draw"], ["loss", "Loss"]]) {
+    const value = Panels.element("strong", `stakes-${result}`, ratingChange(stakes[result]));
+    const part = Panels.element("span", "stakes-part", `${label} `, value);
+    part.title = `${label}: ${stakes[result] > 0 ? "+" : ""}${stakes[result].toFixed(1)} rating points`;
+    line.append(part);
+  }
+  if (stakes.provisional) {
+    const few = Panels.element("span", "stakes-few", "few games");
+    few.title = "Under 20 rated matches, results move this rating twice as much.";
+    line.append(few);
+  }
+  return line;
+}
+
 function renderPlayers() {
   const game = state.game;
+  const stakes = game.rating_stakes || {};
   const rows = game.players.map((player) => {
     const count = game.pieces.filter((piece) => piece.owner === player).length;
     const marker = Panels.element("span", `player-marker ${playerColor(player)}`);
     const name = Panels.element("span", "side-name", player);
     const role = Panels.element("span", "side-role", `${describeController(player)} · ${count} piece${count === 1 ? "" : "s"}`);
-    return Panels.element("div", "side-row", marker, name, role);
+    if (controllerOf(player).account) role.classList.add("side-account");
+    const row = Panels.element("div", "side-row", marker, name, role);
+    return stakes[player] ? Panels.element("div", "side-block", row, stakesLine(stakes[player])) : row;
   });
-  elements.playersList.replaceChildren(...rows);
+  const rated = Panels.element("p", `rated-note${game.rated ? " rated" : ""}`);
+  if (game.match_outcome) rated.textContent = "Rated: the result is on the leaderboard.";
+  else if (game.rated && game.rating_stakes) rated.textContent = "Rated: the result will count on the leaderboard. Rating changes as they stand now; other games finishing first can shift them.";
+  else if (game.rated) rated.textContent = "Rated: the result will count on the leaderboard.";
+  else rated.textContent = "Unrated. Only games between logged-in players and saved engines, from the first move without undo or hints, are rated.";
+  elements.playersList.replaceChildren(...rows, rated);
 }
 
 function renderLastAction() {
@@ -737,7 +801,8 @@ async function refreshSetups() {
 }
 
 function loadGameOptions() {
-  state.optionsRequest ??= Promise.all([request("/engines"), request("/setups")])
+  const account = typeof Account === "undefined" ? null : Account.ready;
+  state.optionsRequest ??= Promise.all([request("/engines"), request("/setups"), account])
     .then(([engineData, setupData]) => {
       state.engines = engineData.saved.filter((engine) => !engine.error);
       state.setups = setupData.setups;
@@ -822,7 +887,10 @@ elements.refresh.addEventListener("click", async () => {
   await refreshGame();
   if (!state.connectionError) elements.turnChip.textContent = "UPDATED JUST NOW";
 });
-elements.undo.addEventListener("click", () => changeGame("/undo", { revision: state.game.revision }));
+elements.undo.addEventListener("click", () => {
+  if (state.game.rated && !window.confirm("Taking back a move makes this game unrated. Undo anyway?")) return;
+  changeGame("/undo", { revision: state.game.revision });
+});
 elements.hintButton.addEventListener("click", askForHint);
 elements.hintPlay.addEventListener("click", () => {
   const hint = currentHint();
@@ -875,12 +943,14 @@ function start() {
     });
   }
   const initialGameId = new URLSearchParams(window.location.search).get("game");
+  // Which sides are this player's depends on the login, so wait for it (it never fails).
+  const account = typeof Account === "undefined" ? Promise.resolve() : Account.ready;
   if (!initialGameId) {
     state.gameList?.refresh();
     return;
   }
   elements.empty.hidden = true;
-  openGame(initialGameId).catch((error) => {
+  account.then(() => openGame(initialGameId)).catch((error) => {
     showError(error.message);
     if (state.opening) return;
     // That game is not there, so offer the ones that are.

@@ -58,6 +58,10 @@ const LeaderboardModel = (() => {
     const result = new Map();
     const seen = new Map();
     for (const row of data.engines) {
+      if (row.account) {
+        result.set(row.id, { title: row.account, detail: "player" });
+        continue;
+      }
       const evaluator = row.options.evaluator;
       const kind = evaluator ? `${row.engine} · ${evaluator}` : row.engine;
       const parts = settings(row, data);

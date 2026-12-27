@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from laserchess import leaderboard, saved_engines, tournament
+from laserchess import elo, experiment, leaderboard, saved_engines, tournament
 from laserchess.engine import Game
 from laserchess.setups import get_setup
 
@@ -51,6 +51,60 @@ class ScheduleTests(unittest.TestCase):
                     seats = [(first.label, second.label) for first, second, index in jobs
                              if index == opening and {first.label, second.label} == {a, b}]
                     self.assertEqual(sorted(seats), sorted([(a, b), (b, a)]))
+
+
+    def test_everyone_has_played_about_as_many_games_at_every_point(self):
+        for count in (2, 3, 4, 7, 10, 28):
+            with self.subTest(entrants=count):
+                entrants = [tournament.Entrant(f"e{n}", "random") for n in range(count)]
+                games = dict.fromkeys((entrant.label for entrant in entrants), 0)
+                first = dict(games)
+                for a, b, _ in tournament.schedule(entrants, 3):
+                    games[a.label] += 1
+                    games[b.label] += 1
+                    first[a.label] += 1
+                    # One entrant sits out each round when the number is odd.
+                    self.assertLessEqual(max(games.values()) - min(games.values()), 1 if count % 2 == 0 else 2)
+                    self.assertTrue(all(abs(2 * first[label] - games[label]) <= 1 for label in games))
+
+    def test_rounds_pair_everyone_once(self):
+        entrants = [tournament.Entrant(f"e{n}", "random") for n in range(7)]
+        rounds = tournament.rounds(entrants)
+        self.assertEqual(len(rounds), 7)
+        met = [frozenset((a.label, b.label)) for pairs in rounds for a, b in pairs]
+        self.assertEqual(len(met), len(set(met)))
+        self.assertEqual(len(met), 21)
+        for pairs in rounds:
+            playing = [entrant.label for pair in pairs for entrant in pair]
+            self.assertEqual(len(playing), len(set(playing)))
+
+
+class ReportTests(unittest.TestCase):
+    @staticmethod
+    def result(first, second, winner_seat):
+        winner = None if winner_seat is None else (first, second)[winner_seat]
+        return tournament.GameResult(first, second, winner, "royal-captured", 10, 0, 1.0, winner_seat=winner_seat)
+
+    def test_ratings_are_the_leaderboards(self):
+        played = [self.result("a", "b", 0), self.result("b", "c", None), self.result("c", "a", 1),
+                  self.result("a", "c", 1), self.result("b", "a", 0)]
+        ratings = experiment.elo_ratings(played)
+        self.assertEqual(ratings["a"]["games"], 4)
+        # The leaderboard replays stored matches by time; here they are in the order the games finished.
+        stored = [{"engines": [{"id": r.first}, {"id": r.second}], "winner": r.winner_seat, "played": 100 + n,
+                   "id": f"z{9 - n}"} for n, r in enumerate(played)]
+        self.assertEqual(ratings, elo.replay(stored))
+        self.assertNotEqual(ratings, experiment.elo_ratings(played[::-1]))
+
+    def test_table_shows_elo_and_records(self):
+        played = [self.result("a", "b", 0)]
+        entrants = {label: tournament.Entrant(label, "random") for label in "ab"}
+        lines = experiment.table(played, experiment.elo_ratings(played), entrants).splitlines()
+        self.assertIn("rated", lines[0])
+        self.assertEqual(lines[1].split()[1:4], ["a", "1520", "1"])
+        self.assertEqual(lines[2].split()[1:4], ["b", "1480", "1"])
+        marked = experiment.table(played, experiment.elo_ratings(played), entrants, frozenset("b")).splitlines()
+        self.assertEqual(marked[2].split()[1:3], ["b", "*"])
 
 
 class MainTests(unittest.TestCase):

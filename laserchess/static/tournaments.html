@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10130f">
+    <title>Laser Chess — Tournaments</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/leaderboard.css">
+    <link rel="stylesheet" href="/runs.css">
+    <script src="/account.js" defer></script>
+    <script src="/leaderboard-model.js" defer></script>
+    <script src="/setup-form.js" defer></script>
+    <script src="/runs.js" defer></script>
+  </head>
+  <body>
+    <main class="shell" data-kind="tournament">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Laser Chess home">
+          <span class="brand-mark" aria-hidden="true">⌁</span>
+          <span>LASER<span class="brand-light">CHESS</span></span>
+        </a>
+        <span><a class="button button-outline link-button" href="/experiments">Experiments</a> <a class="button button-outline link-button" href="/leaderboard">Leaderboard</a> <a class="button button-outline link-button" href="/">← Back to games</a></span>
+      </header>
+
+      <section class="lb-intro">
+        <div class="eyebrow">ENGINE LAB</div>
+        <h1>Tournaments</h1>
+        <p>Round robins between saved engines. Every pair plays each opening from both sides, in rounds, so all engines have played about as many games at any point. Results are kept in tournaments/ and can be sent to the leaderboard.</p>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <section id="detail" class="lb-card run-detail" aria-labelledby="detail-title" hidden>
+        <div class="lb-card-head">
+          <div>
+            <a class="run-back" href="/tournaments">← All tournaments</a>
+            <h2 id="detail-title"></h2>
+            <p id="detail-summary" class="lb-note"></p>
+          </div>
+          <div class="run-actions">
+            <a id="detail-leaderboard" class="button button-outline link-button" href="/leaderboard">On the leaderboard</a>
+            <button id="detail-resume" class="button button-primary" type="button" hidden>Resume</button>
+            <button id="detail-stop" class="button button-outline danger" type="button" hidden>Stop</button>
+          </div>
+        </div>
+        <div id="detail-progress" class="run-progress-list"></div>
+        <dl id="detail-settings" class="facts run-settings"></dl>
+        <div id="detail-standings"></div>
+        <h3 class="run-subhead">Latest games</h3>
+        <div class="lb-scroll" tabindex="0" role="region" aria-label="Latest games">
+          <table class="lb-table">
+            <thead><tr><th scope="col">First to move</th><th scope="col">Second</th><th scope="col">Result</th><th scope="col">Ending</th><th scope="col" class="number">Turns</th><th scope="col" class="number">Time</th><th scope="col">Finished</th></tr></thead>
+            <tbody id="detail-recent"></tbody>
+          </table>
+        </div>
+        <details id="detail-report-box" class="run-text" hidden><summary>Report</summary><pre id="detail-report"></pre></details>
+        <details id="detail-output-box" class="run-text" hidden><summary>Output</summary><pre id="detail-output"></pre></details>
+      </section>
+
+      <div id="overview">
+        <section class="lb-card" aria-labelledby="new-title">
+          <h2 id="new-title">New tournament</h2>
+          <form id="new-run" class="run-form">
+            <div class="run-grid">
+            <label class="run-field"><span class="panel-label">NAME</span><input name="name" type="text" value="" maxlength="100" placeholder="Tournament and today's date" autocomplete="off"></label>
+            <label class="run-field"><span class="panel-label">BOARD</span><select name="board" id="board-select"></select></label>
+            <label class="run-field"><span class="panel-label">OPENINGS</span><input name="openings" type="number" value="10" min="1" max="1000" required><small>each pair plays each one from both sides</small></label>
+            <label class="run-field"><span class="panel-label">GAMES AT ONCE</span><input name="jobs" type="number" value="" min="1" required></label>
+            </div>
+            <fieldset class="run-engines"><legend class="panel-label">ENGINES <span id="engine-count"></span></legend><div id="engine-choices" class="engine-choices"></div></fieldset>
+            <details class="run-advanced"><summary>More settings</summary><div class="run-grid">
+            <label class="run-field"><span class="panel-label">RANDOM OPENING MOVES</span><input name="random_openings" type="number" value="2" min="0" max="20"></label>
+            <label class="run-field"><span class="panel-label">SEED</span><input name="seed" type="number" value="" min="0" max="4294967295" placeholder="random"><small>repeats a run's openings</small></label>
+            <label class="run-field"><span class="panel-label">DRAW AFTER QUIET MOVES</span><input name="quiet_limit" type="number" value="" min="1" max="10000" placeholder="the board's own"></label>
+            <label class="run-field"><span class="panel-label">MOVE TIMEOUT (S)</span><input name="move_timeout" type="number" value="" min="1" max="3600" placeholder="60"></label>
+            </div></details>
+            <label class="lb-toggle"><input name="submit" type="checkbox" checked> Send results to the leaderboard as games finish</label>
+            <div class="run-form-footer">
+              <p id="plan" class="lb-note"></p>
+              <button id="start" class="button button-primary" type="submit">Start tournament ↗</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="lb-card" aria-labelledby="list-title">
+          <h2 id="list-title">Tournaments</h2>
+          <p id="list-empty" class="lb-note" hidden>None yet. Start one above, or from the project folder with <code>python3 -m laserchess.tournament</code>.</p>
+          <div class="lb-scroll" tabindex="0" role="region" aria-labelledby="list-title">
+            <table class="lb-table run-list">
+              <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Progress</th><th scope="col">Engines</th><th scope="col">Board</th><th scope="col">Started</th><th scope="col"></th></tr></thead>
+              <tbody id="runs"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <footer class="footer"><span>LASER CHESS</span><span>Runs keep going when you leave this page</span></footer>
+    </main>
+  </body>
+</html>

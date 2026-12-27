@@ -1,43 +1,77 @@
 LASER CHESS - TODO / FUTURE WORK
 ================================
 Grouped by area. Inside each group, the first items are the most pressing.
-See session_summaries/ for what has already been done.
+See session_summaries/ for what has already been done (latest: 2026-12-27).
 
 
 PRIORITY: DO SOON
 -----------------
-[ ] Run the evaluator experiment (python3 -m laserchess.experiment --jobs 6,
-    about 5.5 h). It has been tested at small scale but never run in full.
-    How to start it is in section 6 of the 2026-12-18 summary.
-[ ] Put the project under version control (it is not a git repository).
-    Ignore __pycache__/, .venv/, saved_games/ and experiments/; decide on
-    saved_boards/ and saved_engines/.
-[ ] Move the test scripts that only exist in temporary directories into the
-    project (e.g. tools/) before they are lost: the end-to-end and
-    differential scripts (section 9 of the 2026-12-15 summary) and the
-    simulated-DOM and experiment resume scripts (section 8 of 2026-12-18).
+[ ] Add saved_games/ to .gitignore before the next commit. It is neither
+    ignored nor tracked, and the database now holds account password hashes
+    and login tokens. Run logs (saved_games/run_logs/) live there too.
+[ ] Commit this session's work. New files are untracked: laserchess/
+    accounts.py, elo.py, runs.py, upload.py, static/account.js, runs.js,
+    runs.css, tournaments.html, experiments.html, tests/test_accounts.py,
+    test_elo.py, test_upload.py, test_runs.py.
+[ ] Line endings: HEAD has LF, the working tree has CRLF in every file, so
+    git diff shows every line changed (use --ignore-all-space). Pick one and
+    add a .gitattributes. Files written by the scripts (games.jsonl,
+    report.txt, config.json) use LF whatever the rest does.
 [ ] SECURITY: protect every state-changing request like saving and deleting.
-    Creating games, moves, undo, controllers, playback, forfeit and
-    engine-move still accept cross-site requests. Also check the Host on all
-    requests: with DNS rebinding a website can list, create and change games.
-[ ] Test the web UI in a real browser; it has never been checked in one
-    (needs a headless browser install to be approved, or a manual pass):
-    - the new-game form and the Change players dialog (board drop-down,
-      player rows, saved engine pickers, error messages);
+    Creating games, moves for guest sides, undo, controllers, playback,
+    forfeit and engine-move still accept cross-site requests (requests that
+    act for an account are safe: they need the login token, which other
+    sites cannot read or send). Also check the Host on all requests: with
+    DNS rebinding a website can list, create and change games.
+[ ] Test the rest of the web UI in a real browser. Headless Chromium is
+    available now (Playwright, python3 -c "import playwright") and was used
+    for the login, new-game form, Players panel, leaderboard, Tournaments and
+    Experiments pages. Not yet checked:
     - the Engines page, including the evaluator parameters form;
     - the "engine error" panel (Try again / End as engine loss);
-    - engine turns, including engine vs engine, two tabs on one game, and
-      an open tab during a server restart;
-    - the board shape on 10x8 boards at wide and phone widths, and the
-      piece/beam overlay lining up with the squares;
+    - engine turns with two tabs on one game, and an open tab during a
+      server restart;
+    - the board shape on 10x8 boards at phone widths, and the piece/beam
+      overlay lining up with the squares;
     - the editor: mouse and touch dragging, symmetric editing, shortcuts,
       the Save dialog, and the top bar wrapping;
-    - the home page's game list at narrow and wide widths;
-    - the leaderboard: the new +/- column, sticky columns, scrolling tables,
-      expanded details and tooltips, especially on a phone.
-[ ] Tune the `standard` evaluator, using the experiment's results. Start with
-    the threat weights and coverage, and decide whether the default mobility
-    weight (0.02) is worth its cost (about half of search time).
+    - every page at phone widths (the Tournaments run list and forms, the
+      leaderboard's sticky columns and tooltips).
+    Consider turning the session's Playwright scripts into tests (see the
+    2026-12-27 summary, section 11).
+[ ] Tune the `standard` evaluator, using the experiment's results
+    (experiments/main/report.txt; the full run is done). The final's top
+    scorer, d3-lasers-precious (laser worth 20), beat material-heavy,
+    no-threats and sample-06 clearly, but not royal-small or sample-10. Start
+    with the threat weights, coverage and laser value, and decide whether the
+    default mobility weight (0.02) is worth its cost (about half of search
+    time).
+
+
+ACCOUNTS AND RATED GAMES
+------------------------
+[ ] Add Resign for players. A player losing a rated game can leave it, and
+    it is never recorded; an undo also makes it unrated. Both let a player
+    avoid a rating loss. Consider recording an abandoned rated game as a
+    loss after a time, and disallowing undo in rated games.
+[ ] The server speaks plain HTTP, so across a network passwords travel
+    unencrypted. HTTPS (or a note to use a reverse proxy) before any use
+    beyond a trusted network.
+[ ] No limit on login attempts; no way to change or reset a password, or to
+    delete an account (and what happens to its matches then).
+[ ] The login token is kept in sessionStorage/localStorage, which page
+    scripts can read (the old HttpOnly cookie could not), so any XSS would
+    expose it. Keep building pages with textContent, not innerHTML.
+[ ] "Duplicate tab" copies the tab's login instead of making a new one, so
+    logging out in one of the two logs out the other.
+[ ] Logging in and changing saved data only work through localhost or an IP
+    address; a LAN host name (mypc.local) is refused. Allow configured names.
+[ ] Show the rating change of a finished game (e.g. "+18") on the game page
+    and in the leaderboard's recent matches. Store each match's rating
+    changes when it is recorded; the stakes shown during a game are only an
+    estimate made before the result.
+[ ] Offer a rated rematch / a way to find another player's open game; today
+    the other player needs the game ID.
 
 
 EXPERIMENTS
@@ -50,12 +84,22 @@ EXPERIMENTS
     each was meant, set draw_after_quiet_moves to 60. Some pairings drew most
     of their games at 30; run a pilot before fixing it.
 [ ] Make stage 1 less coarse (4 openings), e.g. more openings or finalists, so
-    a strong engine is less likely to miss the final.
+    a strong engine is less likely to miss the final. Stage 1's fitted order
+    and its Elo order disagreed about the sixth finalist (sample-06 went,
+    sample-08 was sixth by Elo).
 [ ] After the first run, a second round of engines sampled around the winners,
     or automatic weight tuning (see EVALUATION FUNCTIONS).
-[ ] Add tests for laserchess/experiment.py to tests/ (resume, lock,
-    interrupting, settings mismatch); it has none.
-[ ] experiment.py uses fcntl, so it does not run on Windows.
+[ ] More tests for laserchess/experiment.py: the lock, a settings mismatch,
+    and resuming from the command line (stopping and resuming through the
+    server, the report and the match ids are tested now).
+[ ] On Windows: runs are not protected by a lock (fcntl is missing), the web
+    pages cannot tell whether a run started elsewhere is going on, and Stop
+    relies on SIGTERM. Untested there.
+[ ] Games of experiments run before match ids were stored in games.jsonl
+    (all of experiments/main) get ids that include the project's absolute
+    path. After moving the project, uploading main again would add its 4824
+    games a second time. Consider writing the ids into games.jsonl once, or a
+    path-independent id with a one-off migration of the stored matches.
 
 
 RULES / GAME CORE
@@ -109,6 +153,13 @@ SEARCH ENGINE (alphabeta)
     best-reply search for 3+ player setups.
 [ ] GreedyEngine still uses copy() + apply_action(); switch it to
     make_move/unmake_move.
+[ ] An exception raised in the middle of a search (a move timeout through
+    SIGALRM, or Ctrl+C) can leave the search's game copy half updated; the
+    `finally: game.unmake_move()` then raises KeyError, which replaces the
+    original exception. Tournaments now ignore a game cut off by a stop,
+    but a move timeout is still reported as "KeyError" instead of a timeout.
+    Make make/unmake safe against interruption, or check for the timeout
+    only between moves.
 
 
 EVALUATION FUNCTIONS
@@ -143,15 +194,26 @@ NEW ENGINES
 
 TOURNAMENT
 ----------
-[ ] Resume an interrupted tournament (experiment.py already can).
-[ ] Stop workers when the main process dies. Six idle workers were left over
-    from a tournament with --jobs 6 (probably after it was interrupted; cause
-    not confirmed). experiment.py handles this; reuse its _worker_init/_kill.
+[ ] Resume an interrupted tournament (experiment.py already can; the
+    Tournaments page only offers Resume for experiments). Results are now
+    kept in tournaments/<run>/, so this mainly needs the schedule to skip
+    games on file, as experiment.py does.
+[ ] Stop workers when the main process is killed outright (SIGKILL).
+    Stopping with Ctrl+C or SIGTERM now kills them, but unlike experiment.py
+    the workers do not ask Linux to end them with their parent
+    (PR_SET_PDEATHSIG).
 [ ] --move-timeout does nothing on Windows.
-[ ] Rerunning with the same --seed adds the same games to the leaderboard
-    again. Use a match id derived from the game, as experiment.py does.
-[ ] Store each game's moves, the parallel job count and per-move depth, so
-    results can be audited and reproduced.
+[ ] Rerunning with the same --seed under another --run name plays the same
+    games and adds them to the leaderboard again (match ids come from the
+    run name). Decide whether that is wanted.
+[ ] The printed standings and tournaments/<run>/report.txt still show Elo
+    "against the field" from scores, not the leaderboard's Elo (the web page
+    and the experiment report use the leaderboard's). Make them agree.
+[ ] Store each game's moves (only the opening moves are kept), the parallel
+    job count and per-move depth, so results can be audited and reproduced.
+[ ] With --jobs above 1 games finish out of schedule order, so engines can
+    be a few games apart (3 in a 28-engine test run, against at most 1 in
+    the schedule). Acceptable for now.
 [ ] A sequential test (SPRT), or a game count chosen in advance, instead of
     adding games until a result looks clear.
 [ ] Gauntlet mode (one engine against the rest) and parameter sweeps.
@@ -173,8 +235,19 @@ LEADERBOARD
     version attribute on engines and evaluators.
 [ ] Any edit to AlphaBetaEngine (even its description) starts new rows for
     every alpha-beta engine. Consider a way to merge rows.
-[ ] The +/- on ratings treats games as independent, although tournament games
-    come in opening pairs.
+[ ] Ratings are now Elo updated after every match (laserchess/elo.py),
+    stored with the matches. Consequences to review:
+    - the board/run/source filters change the records shown, never the
+      ratings;
+    - matches against engines that are not saved also change ratings;
+    - results arriving late (offline queue, uploads) are applied in arrival
+      order until Recompute ratings replays by date;
+    - after hundreds of games the top ratings still move by +-20-40 with
+      recent results (in the final, d3-sample-10 was rated first although
+      d3-lasers-precious scored 57.6% to its 50.2% and beat it head to
+      head). Consider showing the order-independent fitted rating beside it,
+      or a lower K for engines;
+    - there is no confidence range any more.
 [ ] "Recorded on the leaderboard" is still shown after undoing a recorded
     game and playing on. Clear match_outcome on undo.
 [ ] Engine results on boards over 30x30 are rejected, so tournament and web
@@ -184,8 +257,9 @@ LEADERBOARD
     random openings, parallel jobs); they affect results and speed.
 [ ] Abandoned web games are never recorded, which favours short decisive
     games.
-[ ] A reset button or command. It was done by hand on 2026-12-18 with
-    DELETE /matches for each engine.
+[ ] A reset button or command for all matches. It was done by hand on
+    2026-12-18 with DELETE /matches for each engine. (Deleting a run or an
+    engine's matches, and Recompute ratings, exist now.)
 
 
 SAMPLE BOARDS
@@ -234,3 +308,22 @@ SERVER / API
     connection drops instead of returning an error).
 [ ] GET /default-setup is redundant now that GET /setups exists; remove it
     or keep it for compatibility.
+[ ] A game's rating_stakes are computed on every state request (a small
+    database read); ratings changed by other games only show after the next
+    move, because the game's version does not change.
+
+
+TOURNAMENTS AND EXPERIMENTS PAGES
+---------------------------------
+[ ] Upload and delete runs from the pages (today: python3 -m
+    laserchess.upload, and deleting the folder by hand).
+[ ] After a server restart, runs started from the page are no longer marked
+    as started there, and their output is only in saved_games/run_logs/.
+    Keep the link between a run and its log in the run's folder.
+[ ] Experiments started from the page must use a built-in board (the script
+    only takes those), and can only be resumed while that board is still
+    built in.
+[ ] Nothing stops several heavy runs at once; show the processors in use, or
+    queue runs.
+[ ] Show an estimated time left (experiment.py --estimate exists), and the
+    engines' speeds.

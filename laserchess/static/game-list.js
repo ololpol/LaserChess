@@ -66,7 +66,7 @@ const GameList = (() => {
       const sides = Panels.element("span", "game-sides");
       for (const player of game.players) {
         const controller = game.controllers[player];
-        const role = controller.type === "engine" ? controller.name || controller.engine : "human";
+        const role = controller.type === "engine" ? controller.name || controller.engine : controller.account || "human";
         const marker = Panels.element("span", `player-marker ${PieceArt.color(game.players, player).name}`);
         sides.append(Panels.element("span", "game-side", marker, `${player}: ${role}`));
       }

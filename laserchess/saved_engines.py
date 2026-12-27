@@ -24,7 +24,7 @@ from .saved_boards import MAX_NAME, list_boards, valid_name
 from .setups import SETUPS
 
 LOG = logging.getLogger("laserchess.saved_engines")
-ENGINES_DIR = Path(__file__).resolve().parent.parent / "saved_engines"
+ENGINES_DIR = Path(os.environ.get("LASERCHESS_ENGINES_DIR") or Path(__file__).resolve().parent.parent / "saved_engines")
 _LOCK = Lock()
 
 
