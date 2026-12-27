@@ -1,0 +1,260 @@
+{
+  "description": "test desc",
+  "setup": {
+    "width": 10,
+    "height": 8,
+    "players": [
+      "red",
+      "blue"
+    ],
+    "piece_types": {
+      "king": {
+        "destroy_on_hit": true
+      },
+      "mirror": {
+        "rotate": true,
+        "ray_map": [
+          3,
+          2,
+          null,
+          null
+        ],
+        "destroy_on_hit": [
+          false,
+          false,
+          true,
+          true
+        ]
+      },
+      "laser": {
+        "moves": [],
+        "fire": true,
+        "rotate": true
+      },
+      "defender": {
+        "rotate": true,
+        "ray_map": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "destroy_on_hit": [
+          false,
+          true,
+          true,
+          true
+        ]
+      },
+      "double_mirror": {
+        "rotate": true,
+        "ray_map": [
+          1,
+          0,
+          3,
+          2
+        ],
+        "destroy_on_hit": false
+      },
+      "switch": {
+        "rotate": true,
+        "ray_map": [
+          1,
+          0,
+          3,
+          2
+        ],
+        "destroy_on_hit": false,
+        "swap": true
+      },
+      "splitter": {
+        "rotate": true,
+        "ray_map": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "destroy_on_hit": false
+      }
+    },
+    "royal_piece_types": [
+      "king"
+    ],
+    "pieces": [
+      {
+        "id": "red-laser",
+        "kind": "laser",
+        "owner": "red",
+        "x": 0,
+        "y": 7,
+        "orientation": 0
+      },
+      {
+        "id": "red-king",
+        "kind": "king",
+        "owner": "red",
+        "x": 3,
+        "y": 7,
+        "orientation": 0
+      },
+      {
+        "id": "red-defender-1",
+        "kind": "defender",
+        "owner": "red",
+        "x": 4,
+        "y": 6,
+        "orientation": 2
+      },
+      {
+        "id": "red-defender-2",
+        "kind": "defender",
+        "owner": "red",
+        "x": 3,
+        "y": 6,
+        "orientation": 2
+      },
+      {
+        "id": "red-mirror-1",
+        "kind": "mirror",
+        "owner": "red",
+        "x": 6,
+        "y": 5,
+        "orientation": 2
+      },
+      {
+        "id": "red-double-mirror",
+        "kind": "double_mirror",
+        "owner": "red",
+        "x": 1,
+        "y": 5,
+        "orientation": 1
+      },
+      {
+        "id": "red-switch",
+        "kind": "switch",
+        "owner": "red",
+        "x": 9,
+        "y": 5,
+        "orientation": 0
+      },
+      {
+        "id": "red-splitter",
+        "kind": "splitter",
+        "owner": "red",
+        "x": 7,
+        "y": 5,
+        "orientation": 0
+      },
+      {
+        "id": "red-mirror-2",
+        "kind": "mirror",
+        "owner": "red",
+        "x": 2,
+        "y": 6,
+        "orientation": 1
+      },
+      {
+        "id": "red-mirror-3",
+        "kind": "mirror",
+        "owner": "red",
+        "x": 2,
+        "y": 4,
+        "orientation": 3
+      },
+      {
+        "id": "blue-laser",
+        "kind": "laser",
+        "owner": "blue",
+        "x": 9,
+        "y": 0,
+        "orientation": 2
+      },
+      {
+        "id": "blue-king",
+        "kind": "king",
+        "owner": "blue",
+        "x": 6,
+        "y": 0,
+        "orientation": 2
+      },
+      {
+        "id": "blue-defender-1",
+        "kind": "defender",
+        "owner": "blue",
+        "x": 5,
+        "y": 1,
+        "orientation": 0
+      },
+      {
+        "id": "blue-defender-2",
+        "kind": "defender",
+        "owner": "blue",
+        "x": 6,
+        "y": 1,
+        "orientation": 0
+      },
+      {
+        "id": "blue-mirror-1",
+        "kind": "mirror",
+        "owner": "blue",
+        "x": 3,
+        "y": 2,
+        "orientation": 0
+      },
+      {
+        "id": "blue-double-mirror",
+        "kind": "double_mirror",
+        "owner": "blue",
+        "x": 8,
+        "y": 2,
+        "orientation": 3
+      },
+      {
+        "id": "blue-switch",
+        "kind": "switch",
+        "owner": "blue",
+        "x": 0,
+        "y": 2,
+        "orientation": 2
+      },
+      {
+        "id": "blue-splitter",
+        "kind": "splitter",
+        "owner": "blue",
+        "x": 2,
+        "y": 2,
+        "orientation": 2
+      },
+      {
+        "id": "blue-mirror-2",
+        "kind": "mirror",
+        "owner": "blue",
+        "x": 7,
+        "y": 1,
+        "orientation": 3
+      },
+      {
+        "id": "blue-mirror-3",
+        "kind": "mirror",
+        "owner": "blue",
+        "x": 7,
+        "y": 3,
+        "orientation": 1
+      }
+    ],
+    "spaces": []
+  }
+}

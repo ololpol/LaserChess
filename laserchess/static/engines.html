@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10130f">
+    <title>Laser Chess — Engines</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/leaderboard.css">
+    <script src="/pieces.js" defer></script>
+    <script src="/setup-form.js" defer></script>
+    <script src="/engines.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Laser Chess home">
+          <span class="brand-mark" aria-hidden="true">⌁</span>
+          <span>LASER<span class="brand-light">CHESS</span></span>
+        </a>
+        <span><a class="button button-outline link-button" href="/leaderboard">Leaderboard</a> <a class="button button-outline link-button" href="/">← Back to games</a></span>
+      </header>
+
+      <section class="lb-intro">
+        <div class="eyebrow">ENGINE LAB</div>
+        <h1>Engines</h1>
+        <p>The engines you can play against, watch and rank. Each is saved as a file in saved_engines/.</p>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <section class="lb-card" aria-labelledby="create-title">
+        <h2 id="create-title">New engine</h2>
+        <form id="create-form" class="engine-form">
+          <div class="engine-options">
+            <label>name<input id="engine-name" type="text" maxlength="48" placeholder="chosen for you"></label>
+            <label>type<select id="engine-type"></select></label>
+          </div>
+          <p id="type-description" class="engine-description"></p>
+          <div id="type-options" class="engine-options"></div>
+          <button id="create" class="button button-primary" type="submit">Create engine</button>
+        </form>
+      </section>
+
+      <section class="lb-card" aria-labelledby="saved-title">
+        <h2 id="saved-title">Saved engines</h2>
+        <div class="lb-scroll">
+          <table class="lb-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Type and settings</th><th scope="col"></th></tr></thead>
+            <tbody id="saved-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="footer"><span>LASER CHESS</span></footer>
+    </main>
+  </body>
+</html>

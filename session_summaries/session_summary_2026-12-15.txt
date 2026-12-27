@@ -1,0 +1,292 @@
+LASER CHESS - SESSION SUMMARY (2026-12-15)
+==========================================
+
+Goal of the session: make the web UI intuitive and useful for playing on
+custom boards, keep games and boards between restarts, and make it possible
+to compare engines and evaluation functions.
+
+State at the end:
+- 209 tests pass, up from 64 (python3 -m unittest discover -s tests).
+- All six feature/fix requests below are deployed in the project folder.
+- About 6,100 lines added in laserchess/ and 1,700 in tests/.
+- No page was ever tested in a real browser (see section 9).
+- The project is still not under version control.
+- The end-of-session review found open bugs, some of which contradict what
+  was reported during the session. READ SECTION 8 before running experiments
+  or relying on the cross-site protection.
+
+Contents
+  1. Web UI features            6. Engine leaderboard
+  2. Mirror rule fix            7. Behaviour changes
+  3. Board editor               8. Open problems and corrections
+  4. Symmetry, saved boards     9. How it was tested
+  5. Saved games               10. State of the machine, loose ends
+
+
+1. WEB UI FEATURES
+------------------
+Request: "make the web UI of this app more intuitive to work with. Look at
+the web ui features in the todo.txt file and implement them."
+
+Files: static/app.js, static/pieces.js, static/panels.js, static/index.html,
+static/styles.css, server.py, engine.py
+
+- All seven todo items:
+  - engine stats;
+  - hint button;
+  - move history and undo;
+  - change who plays each side mid-game;
+  - pause, step and speed;
+  - readable pieces;
+  - previous-move highlight.
+- Pieces are drawn from their rules: mirrors, splitters, blocking sides and
+  vulnerable sides, plus an inspector showing a beam from each side.
+- The previous move shows beam paths, an arrow, an outline of the prior
+  state and anything destroyed.
+- Bug found: the old UI drew every mirror and defender face on the opposite
+  side (ray_map is indexed by the beam's travel direction, not by face). The
+  README described mirrors wrongly in the same way.
+- Server support:
+  - revision/version counters, with 409 for stale requests;
+  - GET /games/{id}/view;
+  - undo, controllers and playback endpoints;
+  - a lock per engine instance (an old todo item).
+- The CSS that could stretch non-square boards was rewritten (not seen in a
+  browser).
+- The response pointed out that the mirror rule itself looked wrong and
+  asked whether it was intended.
+
+
+2. MIRROR RULE FIX
+------------------
+Request: "The regular mirror behavior was not intended. The mirror should be
+reflecting between the two reflecting sides and the other two sides should
+be vulnerable. Fix this and modify the tests to test for this behavior
+instead."
+
+Files: setups.py, README.md, static/index.html, tests/
+
+- ray_map [1, 0, null, null] became [3, 2, null, null]. At orientation 0 the
+  south and west faces reflect into each other; north and east are
+  vulnerable.
+- The old mirror tests used their own copy of the rule and could not catch
+  this. They now use the shipped definition, with new tests for every
+  orientation and side.
+- The test fixture is original-8x8 with red's mirror turned one step, to
+  keep the win-in-one that many tests need. The named board is unchanged.
+- The boards were re-measured with the original experiment's protocol
+  (first player / second player / draws):
+
+    board            old rule, recorded   fixed rule
+    balanced-10x8    32 / 34 / 54         41 / 43 / 36   (default)
+    candidate-142    28 / 23 / 69         24 / 26 / 70
+    candidate-129    25 / 22 / 73         16 / 11 / 93
+    candidate-126     7 / 10 / 31         15 / 16 / 17
+    compact-8x8      10 / 17 / 21          8 /  7 / 33
+    original-8x8     win on move 1        13 /  6 / 29
+
+  A control run of the default board under the old rule gave 34 / 37 / 49.
+- The default did not need re-balancing, contrary to the first estimate.
+- `standard` still loses to `material`: 5-13 with 18 draws (5-12 under the
+  old rule), so the mirror bug was not the cause.
+- See section 8: three of these boards' numbers include games decided by
+  the random opening moves.
+
+
+3. BOARD EDITOR
+---------------
+Request: "a built in editor rather than by directly editing the json ...
+load the different setups from the setups.py file and modify them by
+adding, moving, or removing pieces before starting the game."
+
+Files: static/editor.html/.css/.js, static/editor-model.js,
+static/setup-form.js, setup_check.py, engine.py
+
+- /editor:
+  - load a board, then drag or click to add and move pieces, turn, remove,
+    clear, undo and redo;
+  - the board survives reloads within the tab;
+  - JSON stays available under "Advanced" (size, players, rules, spaces).
+- POST /setups/check uses the real engine to block unplayable boards, warn
+  about likely mistakes and preview laser paths.
+- The JSON box on the home page was removed.
+- Bug found: laser tracing was exponential in splitters (36 splitters froze
+  the whole server). Each ray state is now followed once per shot. Destroyed
+  pieces and beam cells matched the old code on 270,000 random boards, and
+  searches were identical. Where branches rejoin, `paths` now lists the
+  shared stretch once.
+
+
+4. SYMMETRIC EDITING AND SAVED BOARDS
+-------------------------------------
+Request: "add symmetric editing and saving named boards to the editor"
+(both proposed at the end of section 3).
+
+Files: static/editor-model.js, static/board-library.js, saved_boards.py,
+server.py, tournament.py
+
+- Symmetric editing repeats each edit for the opponent, rotated 180 degrees,
+  as one undo step. "Copy red to blue" (or the reverse) repairs uneven
+  boards.
+- Boards are saved as saved_boards/<name>.json and work in New game, the
+  editor, setup_name and the tournament's --setup.
+- Overwrites need the current revision, so nothing is replaced silently.
+  Built-in boards cannot be replaced.
+- Saving and deleting require JSON, a local Host and no foreign Origin.
+
+
+5. SAVED GAMES
+--------------
+Request: "active games are automatically saved and can be resumed when the
+server is restarted. Also display a list of active games on the main page."
+
+Files: game_store.py, server.py, static/game-list.js, static/app.js
+
+- Every change is saved in one transaction to saved_games/games.sqlite3 as
+  the starting position plus moves. Games are restored by replay and checked
+  against a digest of the saved position.
+- The home page lists active games with thumbnails, and finished games in a
+  collapsed section. Games can be deleted.
+- The database is locked by one server. A second one refuses to start and
+  says where the first is running.
+- Open tabs show OFFLINE during a restart and carry on afterwards.
+
+
+6. ENGINE LEADERBOARD
+---------------------
+Request: "a frontend page where i can review the performance of different
+engines ... a standardised endpoint to submit match results to ... used when
+a game between two engines finishes on the web server and when a simulated
+game ... is completed (such as via the tournament.py file). Do not spend a
+lot of time running thorough experiments."
+
+Files: matches.py, leaderboard.py, match_client.py, engines/fingerprint.py,
+static/leaderboard.*, static/leaderboard-model.js, tournament.py
+
+- /leaderboard:
+  - standings with rating, W/D/L, 95% score range, game length, time per
+    move, depth and nodes/s;
+  - per-engine details and a head-to-head grid;
+  - endings and recent matches;
+  - filters by board, run and source;
+  - deletion by run or engine.
+- POST /matches takes one documented format and ignores duplicate ids. Web
+  games and tournaments both go through the same validation.
+- The tournament finds the running server by itself. With no server, results
+  queue in saved_games/pending_matches.
+- An engine's identity is its name, options (not seed), resolved evaluator
+  parameters and a code fingerprint.
+- Ratings are fitted to all filtered results at once (Elo scale, small
+  prior), so game order does not matter.
+- Bug found: the tournament swapped "first" and "second" on boards whose
+  first_player is not the first listed player (no built-in board was
+  affected).
+- No experiments were run. The leaderboard is empty.
+
+
+7. BEHAVIOUR CHANGES TO REMEMBER
+--------------------------------
+- The mirror rule changed. Setup JSON saved before the fix keeps the old
+  rule, as do the files in dump/.
+- tournament.py submits to the leaderboard by default. Use --no-submit for
+  throwaway runs; tests that call tournament.main must pass it. Calling
+  play_game() directly does not submit.
+- Engine-vs-engine web games are recorded as draws and paused on a third
+  repetition or after 200 turns. Human games still have no draw rule.
+- A human move, an undo or an engine change takes a web game off the
+  leaderboard.
+- Seeded engines restart their random sequence after a server restart.
+- Editing an engine's code starts a new leaderboard row. Restart the server
+  after editing one.
+- Only one server can run per project folder. Stop it with Ctrl+C: Ctrl+Z
+  keeps the port and the database lock.
+
+
+8. OPEN PROBLEMS AND CORRECTIONS
+--------------------------------
+Found in the end-of-session review and reproduced on a throwaway copy. None
+is fixed; all are in todo.txt.
+
+Corrections to what was reported during the session:
+- "Refuses requests from other websites" holds only for saving and deleting
+  (and partly for creating games). Moves, undo, players and playback accept
+  cross-site requests. With a foreign Host (DNS rebinding) a website can
+  also list, create and change games.
+- "Editing an evaluation function starts a new row" is not always true. Two
+  lambdas on one source line that differ only in an operator share a row,
+  as do evaluator instances that differ only in attributes set in __init__.
+- "Even 900 splitters take under 0.1 s" was true of the trace alone. A real
+  move on a 20x20 board full of splitters takes 2.4 s and returns 21 MB.
+- "All exactly symmetric" was tested with the standard move sets only.
+  Custom move offsets are not rotated, so such a board can be reported as
+  symmetric while the sides have different moves.
+- "Pause really stops" engines from moving, but not from thinking: the
+  search runs on to its time limit and the result is then discarded.
+- candidate-126 was suggested as an alternative default without noticing
+  that 43 of 1,500 random 2-ply openings end the game immediately.
+
+Problems that distort experiments:
+- Games decided during the random opening are recorded as engine wins with
+  zero engine moves. Frequency in 1,500 openings: candidate-142 122,
+  candidate-129 46, candidate-126 43, balanced-10x8 0. This also affects
+  those boards' numbers in section 2.
+- Re-running a tournament with the same --seed (default 0) can replay
+  identical games, which count as new evidence.
+- Engine results on boards over 30x30 are rejected, so they are lost.
+
+Other bugs:
+- "Recorded on the leaderboard" is still claimed after undoing a recorded
+  game and playing on.
+- time_limit accepts Infinity, producing JSON that browsers cannot parse.
+- Deeply nested JSON and exceptions from supports() drop the connection.
+- Game size is unbounded in POST /games (trace time grows linearly, about
+  1 s per million squares).
+- A space's destroy_on_hit is accepted and documented but never used.
+- A player with no legal action stalls the game.
+- A newly placed red defender has its shield facing away from the enemy.
+
+
+9. HOW IT WAS TESTED
+--------------------
+- Unit and HTTP tests: 64 at the start, then 84, 87, 102, 124, 155 and 209.
+  The last two suites were run on Python 3.10 and on 3.14 (.venv).
+- End-to-end: 386 checks running the real page scripts against a real
+  server through a hand-written DOM in Node.
+- Differential and property tests against the engine: piece drawing (48,096
+  faces), tracing, symmetric editing, and server/tournament adjudication
+  (300 games).
+- Robustness: fuzzing of setups and match submissions; 50 kill -9 restarts
+  during writes, with no confirmed change lost.
+- Visual checks: SVG renders of boards and a drawn approximation of the
+  leaderboard.
+- NOT tested: real CSS layout, real pointer and touch behaviour, dialogs and
+  phone widths. Installing a headless browser was blocked by the permission
+  classifier and was not worked around. It needs your approval, or a manual
+  check.
+- The end-to-end harness and the differential scripts are NOT in the
+  project. They are in the temporary directory
+  /tmp/claude-1000/-home-ololpol-Python-LaserChess/6b395aed-afe8-49f8-ac58-53bfa62d0169/scratchpad/e2e
+  and will be lost when it is cleared.
+
+
+10. STATE OF THE MACHINE, LOOSE ENDS
+------------------------------------
+As of 18:31:
+- The current server (PID 62732, started 18:27) is on port 8001 and serves
+  all of today's features. It has 2 saved games and 0 matches.
+- An old server (PID 12102, started 16:14) is suspended and still holds port
+  8000. It predates saved games. To remove it, run fg in its terminal and
+  press Ctrl+C.
+- saved_boards/custom.json is your board; its checksum is unchanged since
+  it was first seen this session.
+- A copy of the project from before today's changes is in the temporary
+  directory
+  /tmp/claude-1000/-home-ololpol-Python-LaserChess/6b395aed-afe8-49f8-ac58-53bfa62d0169/scratchpad/orig
+  Copy it elsewhere, or put the project under git, before it is cleared.
+
+Suggested order for next session:
+1. Version control, and move the test harness into the project.
+2. Fix the request protection.
+3. Fix the problems that distort experiments.
+4. Check the UI in a browser.
+5. Tune `standard` using the leaderboard.

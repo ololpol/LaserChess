@@ -1,0 +1,155 @@
+LASER CHESS - SESSION SUMMARY (2026-12-18)
+==========================================
+
+Goal of the session: make engines easy to create and keep, make the results of
+engine comparisons trustworthy, and set up a large experiment to find the best
+evaluator settings.
+
+State at the end:
+- 249 tests pass, up from 209 (python3 -m unittest discover -s tests).
+- The large experiment is written and tested at small scale, NOT yet run.
+- The leaderboard is empty (reset on request).
+- No page was tested in a real browser; page checks used a simulated DOM.
+- The project is still not under version control.
+
+Contents
+  1. Saved engines               6. The evaluator experiment
+  2. Engine creation page        7. Housekeeping at the end
+  3. New draw rules              8. How it was tested
+  4. Fixes before experiments    9. Things to know
+  5. Openings and error bars
+
+
+1. SAVED ENGINES
+----------------
+- Each engine type has its own file in laserchess/engines/ (random_mover.py,
+  greedy.py, alphabeta.py) with a class inheriting from Engine. Running a file
+  creates an engine; its docstring and --help describe the parameters:
+    python3 laserchess/engines/alphabeta.py --name quick --depth 4 --time-limit 0.5
+- A new Engines page creates and deletes them (POST /engines,
+  DELETE /engines/{name}).
+- They are stored in saved_engines/<name>.json. Web games, the leaderboard and
+  the tournament use these. Six exist: random, greedy, and standard and
+  material alpha-beta at 2 s and 0.5 s (all depth 6).
+- Two saved engines may not have the same type, settings and code (a different
+  seed does not count).
+- The leaderboard ranks only saved engines.
+- The tournament's old "--engine LABEL TYPE JSON" form and --entrants files
+  were removed; use --engine NAME.
+
+
+2. ENGINE CREATION PAGE
+-----------------------
+The JSON box for evaluator_params became a form: pick a parameter from a
+drop-down, get a number field with a description and default. Piece values are
+picked by piece type. Descriptions come from the server.
+
+
+3. NEW DRAW RULES
+-----------------
+- Draw on the third occurrence of a position, or after 30 actions (both
+  players together) without a piece being destroyed. Set with
+  draw_after_quiet_moves in the board setup, or --quiet-limit.
+- The old 200-turn limit and other draw checks were removed. One remains
+  outside the core: a player with no legal action ends the game as a draw in
+  the server and tournament.
+- A double mirror, splitter or switch turned 180 degrees counts as the same
+  position.
+- Positions are hashed incrementally and history is dropped after a capture,
+  which made depth-4 search about 20-25% faster (before tie-breaking).
+
+
+4. FIXES BEFORE EXPERIMENTS
+---------------------------
+A review (mine and a second reviewer's) listed 29 points. The user chose:
+- Ties: alpha-beta picks at random among equally good moves, with a `seed`
+  option.
+- Engine errors: an engine that raises, returns an illegal move or takes over
+  60 s (or twice its time_limit) loses by "Engine error" in tournaments. On
+  the web the game pauses with "Try again" and "End as engine loss".
+- Validation: engine creation stops on non-numeric or infinite values,
+  negative piece values and unknown piece names. Negative weights are allowed.
+- Faster repetition tracking (section 3).
+The other points are in todo.txt.
+
+
+5. OPENINGS AND ERROR BARS
+--------------------------
+- Tournaments use a shared set of distinct random openings (--openings N,
+  default 10; 2 actions each). Each pair plays every opening from both sides.
+  Openings where a king is captured, or can be at once, are rejected.
+- Every engine gets a new seed in every game. --seed is random unless given,
+  and printed.
+- 95% intervals in the tournament (paired by opening) and +/- on leaderboard
+  ratings.
+- Guide: 100 games per pairing can show about 70 Elo of difference, 400 games
+  about 35.
+
+
+6. THE EVALUATOR EXPERIMENT
+---------------------------
+laserchess/experiment.py (also described in the README).
+
+Start it from the project folder:
+    tmux new -s experiment
+    systemd-inhibit --what=sleep python3 -m laserchess.experiment --jobs 6
+Detach with Ctrl+B then D; return with: tmux attach -t experiment
+systemd-inhibit may not stop Windows sleeping under WSL, so turn sleep off in
+Windows. Running the same command again carries on a stopped run.
+
+Also:
+    python3 -m laserchess.experiment --quick              (seconds, a check)
+    python3 -m laserchess.experiment --estimate --jobs 6  (about 20 min)
+
+- 28 engines: random, greedy, 14 hand-set evaluators (the default and 13
+  extremes) and 12 random samples; all alpha-beta at depth 3, mobility 0.
+- Stage 1: round robin on 4 openings, 3,024 games, about 2 h 50.
+- Stage 2: the best 6 alpha-beta engines, 60 new openings, 1,800 games, about
+  2 h 40. The final ranking uses only these games.
+- Total about 5.5 h, projected from timed samples of 150 games per stage.
+  Finals games may be longer than the sample's.
+- Results: experiments/main/report.txt and games.jsonl.
+- It adds 26 engines to saved_engines/ and about 4,800 games to the
+  leaderboard (--no-submit keeps them off it).
+- The result only holds for depth 3 on the default board.
+
+
+7. HOUSEKEEPING AT THE END
+--------------------------
+- Killed six idle workers left over from the user's earlier tournament
+  (--run "depth 3"; note that alphabeta-standard-fast is really depth 6 with
+  0.5 s per move).
+- Reset the leaderboard: deleted all 33 matches. Saved games and saved engines
+  were not touched. Backup of the database from before the deletion:
+  saved_games/backup-before-leaderboard-reset/
+  To restore, stop the server and copy its two files back over
+  saved_games/games.sqlite3 and games.sqlite3-wal. This also puts the saved
+  games back to how they were then.
+- Updated todo.txt and wrote this summary.
+
+
+8. HOW IT WAS TESTED
+--------------------
+- Unit tests: 249, including new test_draws, test_engine_errors,
+  test_experiments, test_saved_engines.
+- Pages: the real scripts run against a test server in a simulated DOM
+  (jsdom), for tasks 1-2.
+- Experiment: quick run; interrupted with Ctrl+C, terminate and kill -9
+  (no workers left behind); a resumed run matched an uninterrupted one game
+  for game; a second copy and changed settings are refused. These used
+  temporary folders for engines and results. It has no tests in tests/.
+- The scripts are in
+  /tmp/claude-1000/s/069638710477/scratchpad/ (dom/, exp/code/), which may be
+  deleted at any time.
+
+
+9. THINGS TO KNOW
+-----------------
+- Changing alpha-beta's code gives it new leaderboard rows.
+- Evaluator rankings depend strongly on search depth; see EXPERIMENTS in
+  todo.txt.
+- A time-limited search rarely reaches its configured depth 6 (depth 2-4).
+- On the web, a timed-out search keeps using CPU until it finishes. The
+  tournament's timeout does not work on Windows.
+- Restart the server after code changes. A Ctrl+Z-suspended server process
+  from before this session's end may still be around (type fg, then Ctrl+C).

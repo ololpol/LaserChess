@@ -1,0 +1,26 @@
+{
+  "engine": "alphabeta",
+  "options": {
+    "depth": 3,
+    "time_limit": 60.0,
+    "evaluator": "standard",
+    "evaluator_params": {
+      "material": 1.19,
+      "threat_to_move": 1.78,
+      "threat_waiting": 0.7,
+      "coverage": 0.042,
+      "mobility": 0.0,
+      "royal_value": 8.4,
+      "piece_values": {
+        "defender": 1.62,
+        "double_mirror": 3.32,
+        "laser": 3.6,
+        "mirror": 2.17,
+        "splitter": 4.4,
+        "switch": 4.5
+      }
+    },
+    "seed": null
+  },
+  "created": 1797686830.3516
+}

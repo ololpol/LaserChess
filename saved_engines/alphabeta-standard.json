@@ -1,0 +1,10 @@
+{
+  "engine": "alphabeta",
+  "options": {
+    "depth": 6,
+    "time_limit": 2.0,
+    "evaluator": "standard",
+    "evaluator_params": {}
+  },
+  "created": 1797592353.995753
+}

@@ -1,0 +1,236 @@
+LASER CHESS - TODO / FUTURE WORK
+================================
+Grouped by area. Inside each group, the first items are the most pressing.
+See session_summaries/ for what has already been done.
+
+
+PRIORITY: DO SOON
+-----------------
+[ ] Run the evaluator experiment (python3 -m laserchess.experiment --jobs 6,
+    about 5.5 h). It has been tested at small scale but never run in full.
+    How to start it is in section 6 of the 2026-12-18 summary.
+[ ] Put the project under version control (it is not a git repository).
+    Ignore __pycache__/, .venv/, saved_games/ and experiments/; decide on
+    saved_boards/ and saved_engines/.
+[ ] Move the test scripts that only exist in temporary directories into the
+    project (e.g. tools/) before they are lost: the end-to-end and
+    differential scripts (section 9 of the 2026-12-15 summary) and the
+    simulated-DOM and experiment resume scripts (section 8 of 2026-12-18).
+[ ] SECURITY: protect every state-changing request like saving and deleting.
+    Creating games, moves, undo, controllers, playback, forfeit and
+    engine-move still accept cross-site requests. Also check the Host on all
+    requests: with DNS rebinding a website can list, create and change games.
+[ ] Test the web UI in a real browser; it has never been checked in one
+    (needs a headless browser install to be approved, or a manual pass):
+    - the new-game form and the Change players dialog (board drop-down,
+      player rows, saved engine pickers, error messages);
+    - the Engines page, including the evaluator parameters form;
+    - the "engine error" panel (Try again / End as engine loss);
+    - engine turns, including engine vs engine, two tabs on one game, and
+      an open tab during a server restart;
+    - the board shape on 10x8 boards at wide and phone widths, and the
+      piece/beam overlay lining up with the squares;
+    - the editor: mouse and touch dragging, symmetric editing, shortcuts,
+      the Save dialog, and the top bar wrapping;
+    - the home page's game list at narrow and wide widths;
+    - the leaderboard: the new +/- column, sticky columns, scrolling tables,
+      expanded details and tooltips, especially on a phone.
+[ ] Tune the `standard` evaluator, using the experiment's results. Start with
+    the threat weights and coverage, and decide whether the default mobility
+    weight (0.02) is worth its cost (about half of search time).
+
+
+EXPERIMENTS
+-----------
+[ ] Repeat the comparison at other depths (--depth 2, 4) and at equal time per
+    move. Evaluator rankings have flipped with depth: `material` beat
+    `standard` 30-0 at 0.1 s per move, but not at fixed depth.
+[ ] Repeat on other boards (--setup). One board's result may not transfer.
+[ ] Check the quiet limit: 30 counts both players' actions (15 each). If 30
+    each was meant, set draw_after_quiet_moves to 60. Some pairings drew most
+    of their games at 30; run a pilot before fixing it.
+[ ] Make stage 1 less coarse (4 openings), e.g. more openings or finalists, so
+    a strong engine is less likely to miss the final.
+[ ] After the first run, a second round of engines sampled around the winners,
+    or automatic weight tuning (see EVALUATION FUNCTIONS).
+[ ] Add tests for laserchess/experiment.py to tests/ (resume, lock,
+    interrupting, settings mismatch); it has none.
+[ ] experiment.py uses fcntl, so it does not run on Windows.
+
+
+RULES / GAME CORE
+-----------------
+[ ] Decide what happens when a player has no legal action. The core stalls;
+    only the server and the tournament call it a draw.
+[ ] A space's destroy_on_hit is accepted and documented but never used by
+    the laser trace. Implement it or remove it.
+[ ] Detailed beam paths repeat each branch's whole route: a move on a 20x20
+    board full of splitters takes 2.4 s and returns 21 MB. Use the compact
+    format of preview_lasers().
+[ ] Limit board size in Game or POST /games. Width and height are unbounded
+    and a trace costs about 1 s per million squares.
+[ ] Game design: lasers can be destroyed from every side (destroy_on_hit
+    defaults to true). Consider protected lasers.
+[ ] Game.copy() also deep-copies the undo stack; consider clearing it in the
+    copy.
+[ ] Note: swap actions are listed in neighbour order rather than piece order.
+    That's harmless, but seeded random engines play differently than before
+    the change.
+
+
+SEARCH ENGINE (alphabeta)
+-------------------------
+[ ] Quiescence search or a laser-threat extension. The search stops at a
+    fixed depth even while beams threaten pieces; the threat terms in
+    `standard` only approximate this.
+[ ] Move ordering: try actions that destroy pieces or block threats first.
+    This needs a cheap "what does this move hit" check.
+[ ] Skip redundant actions: turning a double mirror, splitter or switch
+    clockwise or anticlockwise gives the same position (63 actions but 60
+    positions at the start of the default board).
+[ ] Count mobility without building the action dicts; it is about half of
+    `standard`'s search time.
+[ ] Finding every equally good root move (for seeded tie-breaking) prunes
+    less: `material`, which ties often, searches about 40% more positions.
+[ ] A fixed node budget, as a reproducible alternative to a time limit.
+[ ] Adjust win/loss scores stored in the transposition table for the
+    current ply (not done).
+[ ] Repetition draws stored in the transposition table depend on the path
+    taken (graph history interaction). Consider not storing those scores.
+[ ] Reuse the transposition table between moves of the same game (it is
+    rebuilt each move) and bound its size.
+[ ] Standard search improvements: aspiration windows, principal variation
+    search, null-move pruning, late move reductions.
+[ ] Time control: the clock is checked every 512 nodes, so a slow evaluator
+    can overrun time_limit. Check by elapsed time or adapt the interval.
+[ ] Review how a partly finished deepest iteration's best move is used when
+    time runs out.
+[ ] Multi-player: only "paranoid" search exists. Consider max-n or
+    best-reply search for 3+ player setups.
+[ ] GreedyEngine still uses copy() + apply_action(); switch it to
+    make_move/unmake_move.
+
+
+EVALUATION FUNCTIONS
+--------------------
+[ ] Automatic weight tuning by self-play (CMA-ES, a genetic algorithm or
+    Texel-style tuning) on top of the tournament or experiment script.
+[ ] The threat terms trace each laser independently. In real play a
+    player's lasers fire one after another, and earlier beams can destroy
+    pieces that would change later beams.
+[ ] The threat terms depend on whose turn it is at the leaf, which may be why
+    results change between odd and even depths (not tested).
+[ ] Derived piece values (derived_piece_value) are hand-picked heuristics;
+    validate or tune them.
+[ ] New evaluation ideas: royal safety (enemy actions that could hit the
+    king next turn), beam control near royals, defender placement,
+    tempo/initiative.
+[ ] The beam-pressure evaluator mostly draws by repetition in self-play;
+    improve it or treat it only as an example. It has no saved engine.
+[ ] A piece name in piece_values is accepted if any built-in or saved board
+    has it, so it can be silently unused on the board being played.
+
+
+NEW ENGINES
+-----------
+[ ] Monte Carlo Tree Search engine (planned step 4). Works on any variant,
+    handles 3+ players, and needs only legal_actions/apply_action. Use
+    greedy or evaluation-guided playouts with a move cap.
+[ ] Longer term: learned evaluation (a neural network plus MCTS,
+    AlphaZero-style). Needs a fixed board encoding and a deep-learning
+    library, which breaks the standard-library-only design.
+
+
+TOURNAMENT
+----------
+[ ] Resume an interrupted tournament (experiment.py already can).
+[ ] Stop workers when the main process dies. Six idle workers were left over
+    from a tournament with --jobs 6 (probably after it was interrupted; cause
+    not confirmed). experiment.py handles this; reuse its _worker_init/_kill.
+[ ] --move-timeout does nothing on Windows.
+[ ] Rerunning with the same --seed adds the same games to the leaderboard
+    again. Use a match id derived from the game, as experiment.py does.
+[ ] Store each game's moves, the parallel job count and per-move depth, so
+    results can be audited and reproduced.
+[ ] A sequential test (SPRT), or a game count chosen in advance, instead of
+    adding games until a result looks clear.
+[ ] Gauntlet mode (one engine against the rest) and parameter sweeps.
+[ ] Screen random openings further: only king captures are rejected, so other
+    early captures can unbalance one. Or use a curated opening book.
+[ ] Adjudicate quiet-limit draws (e.g. by material) if draws stay common.
+[ ] Draw rates are high. Investigate whether engines shuffle for lack of a
+    plan, or a contempt factor.
+[ ] Support 3+ player setups.
+
+
+LEADERBOARD
+-----------
+[ ] Different evaluators can share a row: lambdas on one line differing only
+    in an operator, and instances differing only in attributes set in
+    __init__. Fix the fingerprint.
+[ ] Fingerprints miss helpers imported from other modules and changes to the
+    game rules. Consider a rules version in the board id and an explicit
+    version attribute on engines and evaluators.
+[ ] Any edit to AlphaBetaEngine (even its description) starts new rows for
+    every alpha-beta engine. Consider a way to merge rows.
+[ ] The +/- on ratings treats games as independent, although tournament games
+    come in opening pairs.
+[ ] "Recorded on the leaderboard" is still shown after undoing a recorded
+    game and playing on. Clear match_outcome on undo.
+[ ] Engine results on boards over 30x30 are rejected, so tournament and web
+    results on them are lost. Record them by board id, or warn up front.
+[ ] A result the server rejects is dropped for good; keep it in a file.
+[ ] Record and filter by match conditions (quiet limit on default boards,
+    random openings, parallel jobs); they affect results and speed.
+[ ] Abandoned web games are never recorded, which favours short decisive
+    games.
+[ ] A reset button or command. It was done by hand on 2026-12-18 with
+    DELETE /matches for each engine.
+
+
+SAMPLE BOARDS
+-------------
+[ ] The built-in boards' balance figures were measured before the current draw
+    rules (and candidate-142, -129 and -126 included games decided by random
+    opening moves). Measure them again.
+[ ] Re-check balanced-10x8 with stronger engines and more games. The ranking
+    used fast 0.1-0.25 s engines, and with 84 decisive games the
+    first-player share is only known to about +-11 percentage points.
+[ ] Consider candidate-126 as an alternative default, after re-measuring.
+[ ] Extend the board search: more candidates, hand-designed layouts (the
+    editor can make these), other sizes, and layouts that also aim for
+    fewer draws. The current boards were selected under the old mirror rule.
+[ ] compact-8x8 was drawish; look for a balanced, decisive 8x8 board.
+
+
+BOARD EDITOR
+------------
+[ ] Symmetric editing does not account for custom move offsets, which are
+    not rotated: it can call a board symmetric when the sides move
+    differently. Warn, or mirror the moves.
+[ ] New pieces default to orientation 0, so a red defender's shield faces
+    away from the enemy. Choose the default per side.
+[ ] Board resizing without using JSON.
+
+
+SERVER / API
+------------
+[ ] Engine turns only happen while a browser tab is open, because the
+    browser drives them. Consider server-side engine play (a background
+    worker per game) so engine-vs-engine games and turns progress without a
+    page open. Games are saved, so workers could resume after a restart.
+[ ] Clients can request any time_limit/depth. Add server-side limits so one
+    request cannot tie up a thread indefinitely.
+[ ] Cancel searches that are stale or timed out. After pause, undo, a player
+    change or an engine timeout they keep using CPU until they finish.
+[ ] POST /games still accepts an engine type plus options, not only saved
+    engines (the web pages use saved ones). Decide whether to restrict it.
+[ ] Deeply nested JSON in a request body drops the connection
+    (RecursionError) instead of returning 400.
+[ ] Seeded engines restart their random sequence after a server restart;
+    consider saving engine state.
+[ ] Exceptions other than EngineError raised by an engine's supports() while
+    a game is created or its players are changed are not caught (the
+    connection drops instead of returning an error).
+[ ] GET /default-setup is redundant now that GET /setups exists; remove it
+    or keep it for compatibility.

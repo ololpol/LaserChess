@@ -1,0 +1,18 @@
+{
+  "engine": "alphabeta",
+  "options": {
+    "depth": 3,
+    "time_limit": 60.0,
+    "evaluator": "standard",
+    "evaluator_params": {
+      "material": 1.0,
+      "threat_to_move": 0.8,
+      "threat_waiting": 0.3,
+      "coverage": 0.02,
+      "mobility": 0.0,
+      "royal_value": 200.0
+    },
+    "seed": null
+  },
+  "created": 1797686830.205306
+}

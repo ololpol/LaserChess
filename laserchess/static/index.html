@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10130f">
+    <title>Laser Chess — The boardroom</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/pieces.js" defer></script>
+    <script src="/panels.js" defer></script>
+    <script src="/setup-form.js" defer></script>
+    <script src="/game-list.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Laser Chess home">
+          <span class="brand-mark" aria-hidden="true">⌁</span>
+          <span>LASER<span class="brand-light">CHESS</span></span>
+        </a>
+        <div class="topbar-note"><span class="live-dot"></span> LOCAL GAME SERVER</div>
+      </header>
+
+      <section class="intro">
+        <div class="eyebrow">TACTICAL BOARD SIMULATOR <span>·</span> 01</div>
+        <h1>Think ahead.<br><span>Make it count.</span></h1>
+        <p>Every angle matters. Choose a piece, line up your move, and watch the beam.</p>
+      </section>
+
+      <section class="gamebar" aria-label="Game controls">
+        <form id="load-form" class="load-form">
+          <label for="game-id">GAME ID</label>
+          <input id="game-id" name="game-id" autocomplete="off" spellcheck="false"
+            placeholder="Paste a game ID to join">
+          <button class="button button-outline" type="submit">Join game <span aria-hidden="true">↗</span></button>
+        </form>
+        <span class="bar-divider" aria-hidden="true"></span>
+        <button id="new-game" class="button button-primary" type="button">
+          <span aria-hidden="true">＋</span> New game
+        </button>
+        <a id="all-games" class="button button-outline link-button" href="/" hidden>All games</a>
+        <a class="button button-outline link-button" href="/editor">Board editor</a>
+        <a class="button button-outline link-button" href="/engine-builder">Engines</a>
+        <a class="button button-outline link-button" href="/leaderboard">Leaderboard</a>
+        <button id="refresh" class="icon-button" type="button" aria-label="Refresh game state" title="Refresh game state">
+          <span aria-hidden="true">⟳</span>
+        </button>
+      </section>
+
+      <dialog id="new-game-dialog" class="new-game-dialog" aria-labelledby="new-game-title">
+        <form id="new-game-form" method="dialog">
+          <div class="dialog-heading">
+            <div>
+              <div id="dialog-eyebrow" class="eyebrow">NEW GAME</div>
+              <h2 id="new-game-title">Who's playing?</h2>
+            </div>
+            <button class="icon-button" type="button" value="cancel" data-close aria-label="Close">✕</button>
+          </div>
+
+          <label id="setup-field" class="field">
+            <span class="panel-label">BOARD SETUP</span>
+            <select id="setup-source" name="setup-source"></select>
+          </label>
+          <p id="setup-description" class="engine-description"></p>
+          <a id="edit-board" class="edit-board" href="/editor">Edit this board before playing →</a>
+
+          <div class="panel-label sides-label">SIDES</div>
+          <div id="player-rows" class="player-rows"></div>
+
+          <p id="dialog-error" class="dialog-error" role="alert" hidden></p>
+
+          <div class="dialog-actions">
+            <button class="button button-outline" type="button" data-close>Cancel</button>
+            <button id="start-game" class="button button-primary" type="submit">Start game <span aria-hidden="true">↗</span></button>
+          </div>
+        </form>
+      </dialog>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <section id="games-panel" class="games-panel" aria-labelledby="games-title" hidden>
+        <div class="games-heading">
+          <h2 id="games-title">Active games</h2>
+          <span class="muted">Saved automatically after every move</span>
+        </div>
+        <p id="no-active-games" class="muted" hidden>No games in progress. Start one with New game.</p>
+        <ul id="active-games" class="games-list"></ul>
+        <details id="finished-games-section" class="finished-games" hidden>
+          <summary id="finished-games-title">Finished games</summary>
+          <ul id="finished-games" class="games-list"></ul>
+        </details>
+      </section>
+
+      <section id="game-layout" class="game-layout" hidden>
+        <div class="board-column">
+          <div class="board-heading">
+            <div>
+              <div class="eyebrow">PLAYING FIELD</div>
+              <h2 id="board-title">Game board</h2>
+            </div>
+            <div id="turn-chip" class="turn-chip"></div>
+          </div>
+          <div class="board-toolbar" role="toolbar" aria-label="Move controls">
+            <button id="undo" class="button button-action" type="button" title="Take back your last move and any engine replies to it">↶ Undo</button>
+            <div id="hint-tools" class="tool-group" hidden>
+              <button id="hint" class="button button-action" type="button" title="Ask an engine to suggest a move">Hint</button>
+              <select id="hint-engine" class="tool-select" aria-label="Engine that gives hints"></select>
+            </div>
+            <div id="playback" class="tool-group playback" hidden>
+              <button id="pause" class="button button-action" type="button">⏸ Pause</button>
+              <button id="step" class="button button-action" type="button" title="Pause, then play one engine move">⏭ Step</button>
+              <select id="speed" class="tool-select" aria-label="Pause between engine moves" title="Pause between engine moves">
+                <option value="0">No delay</option>
+                <option value="200">Fast · 0.2 s</option>
+                <option value="700">Normal · 0.7 s</option>
+                <option value="1500">Slow · 1.5 s</option>
+                <option value="3000">Slower · 3 s</option>
+              </select>
+            </div>
+          </div>
+          <div id="hint-result" class="hint-result" role="status" hidden>
+            <div><strong id="hint-text"></strong><small id="hint-stats"></small></div>
+            <button id="hint-play" class="button button-primary" type="button">Play this move</button>
+            <button id="hint-dismiss" class="icon-button" type="button" aria-label="Dismiss hint">×</button>
+          </div>
+          <div class="board-frame">
+            <div id="board-stage" class="board-stage">
+              <div id="board" class="board" role="grid" aria-label="Laser Chess board"></div>
+              <svg id="board-overlay" class="board-overlay" aria-hidden="true"></svg>
+            </div>
+          </div>
+          <div id="piece-guide" class="piece-guide" aria-label="Piece types"></div>
+          <div class="board-footer">
+            <span><i class="legend-mirror"></i> Mirror</span>
+            <span><i class="legend-split"></i> Splits the beam</span>
+            <span><i class="legend-vulnerable"></i> Destroyed if hit on this side</span>
+            <span><i class="legend-shield"></i> Blocks the beam</span>
+            <span><i class="legend-beam"></i> Last beam</span>
+            <span><i class="legend-ghost"></i> Before the last move</span>
+            <span><i class="legend-cross">×</i> Just destroyed</span>
+            <span><i class="legend-space"></i> Special space</span>
+            <span class="coordinates">(x, y) &nbsp; x → &nbsp; y ↓</span>
+          </div>
+        </div>
+
+        <aside class="sidebar">
+          <section class="panel turn-panel">
+            <div class="panel-label">CURRENT TURN <span id="turn-number"></span></div>
+            <div class="player-status">
+              <span id="player-marker" class="player-marker"></span>
+              <div><strong id="current-player"></strong><small id="turn-message"></small></div>
+              <span id="turn-state" class="state-badge">YOUR MOVE</span>
+            </div>
+            <div id="engine-error" class="engine-error" role="alert" hidden>
+              <p id="engine-error-text"></p>
+              <button id="engine-retry" class="button button-outline" type="button">Try again</button>
+              <button id="engine-forfeit" class="button button-outline danger" type="button">End as engine loss</button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div><div class="panel-label">SELECTED PIECE</div><h3 id="selected-name">Choose a piece</h3></div>
+              <span id="selected-orientation" class="orientation-pill" hidden></span>
+            </div>
+            <p id="selection-hint" class="muted">Select one of your pieces to see its available actions. Lasers fire automatically after your action.</p>
+            <p id="selected-action-hint" class="muted" hidden></p>
+            <div id="piece-actions" class="piece-actions" hidden>
+              <button id="rotate-ccw" class="button button-action" type="button"><span id="rotate-ccw-preview" class="rotate-preview"></span>↶ <span>Rotate left</span></button>
+              <button id="rotate-cw" class="button button-action" type="button"><span id="rotate-cw-preview" class="rotate-preview"></span>↷ <span>Rotate right</span></button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-label">HOW IT HANDLES A BEAM</div>
+            <h3 id="inspector-name" class="inspector-name">Point at any piece</h3>
+            <div id="inspector" class="inspector"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div class="panel-label">PLAYERS</div>
+              <button id="change-players" class="copy-id" type="button">Change</button>
+            </div>
+            <div id="players-list" class="sides-list"></div>
+          </section>
+
+          <section class="panel" aria-live="polite">
+            <div class="panel-heading"><div><div class="panel-label">LAST ACTION</div><h3 id="last-action">No moves yet</h3></div></div>
+            <p id="action-detail" class="muted">Your game activity will appear here.</p>
+          </section>
+
+          <section id="analysis-panel" class="panel" hidden>
+            <div class="panel-label">ENGINE ANALYSIS</div>
+            <div id="analysis"></div>
+          </section>
+
+          <section class="panel history-panel">
+            <div class="panel-label">MOVE HISTORY</div>
+            <ol id="history" class="history" tabindex="0" aria-label="Move history"></ol>
+          </section>
+
+          <section class="panel game-info">
+            <div class="panel-label">GAME DETAILS</div>
+            <div class="detail-row"><span>Game ID</span><button id="copy-id" class="copy-id" type="button" title="Copy game ID">Copy</button></div>
+            <code id="game-id-display">—</code>
+            <div class="detail-row"><span>Board size</span><strong id="board-size">—</strong></div>
+            <div class="detail-row"><span>Auto-refresh</span><strong>Every 5 sec</strong></div>
+          </section>
+        </aside>
+      </section>
+
+      <section id="empty-state" class="empty-state">
+        <div class="empty-icon" aria-hidden="true">⌁</div>
+        <div class="eyebrow">READY WHEN YOU ARE</div>
+        <h2>Start a new game<br>or join an existing one.</h2>
+        <p>Create a sample game or paste a game ID above to get back to the board.</p>
+        <button id="empty-new-game" class="button button-primary" type="button">＋ Create a game</button>
+        <a class="button button-outline link-button" href="/editor">Design your own board</a>
+      </section>
+
+      <footer class="footer"><span>LASER CHESS</span><span>Powered by your local game server</span></footer>
+    </main>
+  </body>
+</html>

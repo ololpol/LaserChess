@@ -1,0 +1,197 @@
+LASER CHESS - SESSION SUMMARY (2026-12-10)
+==========================================
+
+Goal of the session: play modified versions of laser chess against different
+computer engines, build stronger engines, and compare them.
+
+State at the end: 64 tests pass (python3 -m unittest discover -s tests).
+Nothing was tested in a real browser (none was available), and the project
+is not under version control.
+
+
+1. ENGINE FRAMEWORK
+-------------------
+Files: laserchess/engines/base.py, laserchess/engines/__init__.py,
+laserchess/engines/builtin.py
+
+- Engine base class. Subclasses set `name` (and optionally `description`
+  and `options`, a dict of defaults) and implement choose_action(game).
+  - Options are type-checked against their defaults by validate_options(),
+    which evaluators share.
+  - supports(game) lets an engine refuse variants it can't play.
+  - Engine.select() is what the server calls. It checks supports(), gives
+    choose_action() a private copy of the game, and rejects any action that
+    is not legal.
+  - option_choices() lets an engine offer fixed values that the UI shows as
+    a drop-down.
+  - `stats` (optional) carries search info back to API clients.
+- Registry: register() (usable as a decorator), create_engine(),
+  list_engines(). Errors from an engine's constructor become EngineError
+  (HTTP 400).
+- Built-in engines:
+  - random: a random legal action.
+  - greedy: looks one action ahead and maximises piece-count difference.
+  - alphabeta: see section 4.
+
+
+2. HTTP API
+-----------
+File: laserchess/server.py
+
+- GET  /engines: registered engines with options, defaults and choices.
+- GET  /setups: named boards and which one is the default.
+- GET  /default-setup: the default board (kept for compatibility).
+- POST /games: accepts `setup` or `setup_name`, plus optional `controllers`
+  saying who plays each side, e.g.
+  {"blue": {"type": "engine", "engine": "alphabeta", "options": {...}}}.
+  Unlisted players are human. Controllers are stored with the game (in the
+  GameSession class), and each engine instance is kept for the whole game.
+- POST /games/{id}/engine-move:
+  - Uses the engine configured for the side to move, or one named in the
+    request (e.g. for a hint).
+  - "apply": false only suggests an action.
+  - The engine searches a snapshot outside the global lock. If the game
+    changes while it thinks, the request returns 409. The response includes
+    `stats`.
+- POST /games/{id}/actions is rejected on an engine-controlled side's turn.
+- Game state responses include `controllers`.
+
+
+3. WEB UI
+---------
+Files: laserchess/static/index.html, app.js, styles.css
+
+- "New game" opens a form with:
+  - A board drop-down: every named board with its description, plus the
+    custom JSON setup.
+  - One row per player: Human, or any engine, with inputs for that engine's
+    options (checkbox, number, text, drop-down for choices, JSON for
+    dict-valued options such as evaluator_params).
+- The browser plays engine turns by calling engine-move after a 0.7 s
+  pause, so human vs engine, engine vs engine and two humans on one screen
+  all work. A 409 (another tab already moved) is ignored.
+- The turn panel shows ENGINE / THINKING... The game details and last-action
+  text say who controls each side.
+- The board keeps its real proportions on non-square boards.
+
+
+4. FASTER SIMULATION AND ALPHA-BETA SEARCH
+------------------------------------------
+Files: laserchess/engine.py, laserchess/engines/alphabeta.py
+
+- Game core reworked:
+  - A square-to-piece lookup replaces scanning every piece.
+  - Laser tracing (_trace) is separate from destruction (_fire).
+  - make_move()/unmake_move() apply and revert actions in place using an
+    undo stack. Destroyed pieces are restored in their original order.
+  - New helpers for evaluators: trace_laser(piece_id) (read-only beam
+    trace), actions_for(player) (actions regardless of turn), position_key()
+    (hashable position key) and copy().
+  - Search speed went from about 2,000 to about 47,000 positions/s.
+    apply_action() is unchanged for callers and clears the undo stack.
+- AlphaBetaEngine ("alphabeta"):
+  - Searches progressively deeper (up to `depth`, default 6) until
+    `time_limit` (default 2 s).
+  - Uses a transposition table, killer moves and a history heuristic for
+    move ordering, and treats a position repeated along the search path as
+    a draw.
+  - With 3+ players it assumes every opponent plays against it ("paranoid").
+  - Reports depth, nodes, score, seconds and evaluator in `stats`.
+  - Typically completes depth 5 in 2 s on the sample board.
+
+
+5. EVALUATION FUNCTIONS
+-----------------------
+File: laserchess/engines/evaluation.py
+
+- Evaluator base class with typed `params`, an optional prepare(game) that
+  runs once per search, and evaluate(game, player).
+- FunctionEvaluator wraps any plain fn(game, player) -> float.
+- register_evaluator works on classes or functions (as a decorator, or
+  called with name=...). create_evaluator() and list_evaluators().
+- Ways to choose an evaluator for alphabeta:
+  - a registered name via the `evaluator` option, with `evaluator_params`;
+  - from Python, an Evaluator instance or a plain function.
+- Built-in evaluators:
+  - standard: weighted material, threat_to_move, threat_waiting, coverage
+    and mobility, plus royal_value and per-type piece_values overrides.
+  - material: standard with only the material term.
+  - beam-pressure: a plain-function example (piece count plus how close
+    beams pass to enemy royal pieces).
+- Piece values are derived from piece-type abilities, so evaluators work on
+  any setup.
+
+
+6. TOURNAMENT SCRIPT
+--------------------
+File: laserchess/tournament.py (python3 -m laserchess.tournament)
+
+- Round-robin between entrants:
+  - --engine LABEL ENGINE [JSON_OPTIONS]
+  - --entrants file.py defining ENTRANTS = {label: factory} (and optionally
+    SETUP), which lets unregistered evaluators compete.
+  - --import loads modules that register engines or evaluators.
+- Each pair alternates sides, and each pair of games shares the same
+  --random-openings random plies (default 2).
+- A game is a draw after --max-turns (default 200) or a threefold
+  repetition.
+- --jobs N plays games in parallel processes. --setup takes a setup name or
+  a JSON file. --json writes raw results.
+- Output: standings with an approximate Elo difference, a head-to-head
+  table, and how games ended.
+- Two-player setups only.
+
+
+7. SAMPLE BOARDS
+----------------
+Files: laserchess/setups.py, tests/fixtures.py, tests/test_sample_board.py
+
+- The original 8x8 sample board had a win on move 1 for red. In 10 games of
+  identical engines the first player won 9 and drew 1, so it could not
+  compare engines.
+- Board experiment:
+  - About 80 random point-symmetric layouts (blue is red rotated 180
+    degrees), each player with one of every piece type.
+  - Screened out boards where a laser already hit something or either side
+    had a forced win within 3 plies.
+  - Played three rounds of alpha-beta self-play using the standard and
+    material evaluators at 0.1-0.25 s per move.
+  - Ranked by how evenly decisive games split between first and second
+    player. Boards with under 30% decisive games were excluded.
+- Chosen default: balanced-10x8 (candidate #122). First player 32 wins,
+  second 34, 54 draws in 120 games. Check (standard vs material at 0.5 s):
+  9 / 8 / 19. A beam-pressure check was uninformative (32 of 36 drawn).
+- setups.py holds named boards. get_setup(name) returns a fresh copy,
+  list_setups() lists them, and _symmetric() builds a board from red's
+  pieces. Boards:
+  - balanced-10x8 (default)
+  - candidate-142 and candidate-129 (round-3 finalists)
+  - candidate-126
+  - compact-8x8 (favours the second player)
+  - original-8x8 (now the test fixture)
+- Side finding: on the new board, `material` beat `standard` 15-2 (19
+  draws). The extra terms in `standard` hurt at their current weights.
+
+
+8. TESTS
+--------
+- tests/test_engines.py: base class, registry, controllers, and HTTP
+  endpoints (against a real server on a random port).
+- tests/test_search.py:
+  - make/unmake restores exact state over 30 random games;
+  - make_move matches apply_action;
+  - the alpha-beta engine finds wins, defends threats, respects time
+    limits, plays 3-player games and accepts custom evaluators;
+  - tournament scheduling and the entrants-file CLI.
+- tests/test_sample_board.py: default board properties (every piece type,
+  symmetry, no initial hits, no forced win within 3 plies) and validity of
+  every named board.
+- tests/test_engine.py: the original rules tests, now run on the
+  original-8x8 fixture.
+
+
+9. TEMPORARY FILES (dump/)
+--------------------------
+The board experiment scripts and raw results, the speed benchmark and other
+temporary files from the session were copied into dump/. dump/README.txt
+explains each file and how to rerun the experiment.

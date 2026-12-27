@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10130f">
+    <title>Laser Chess — Board editor</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/editor.css">
+    <script src="/pieces.js" defer></script>
+    <script src="/panels.js" defer></script>
+    <script src="/setup-form.js" defer></script>
+    <script src="/editor-model.js" defer></script>
+    <script src="/board-library.js" defer></script>
+    <script src="/editor.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Laser Chess home">
+          <span class="brand-mark" aria-hidden="true">⌁</span>
+          <span>LASER<span class="brand-light">CHESS</span></span>
+        </a>
+        <a class="button button-outline back-link" href="/">← Back to games</a>
+      </header>
+
+      <section class="editor-bar" aria-label="Board setup">
+        <div class="editor-title">
+          <div class="eyebrow">CUSTOM GAME</div>
+          <h1>Board editor</h1>
+        </div>
+        <label class="editor-source">
+          <span class="panel-label">START FROM <span id="edited" class="edited-tag" hidden>EDITED</span></span>
+          <select id="board-source" class="tool-select"></select>
+        </label>
+        <button id="reset" class="button button-outline" type="button">Reset board</button>
+        <button id="delete-board" class="button button-outline delete-board" type="button" hidden>Delete</button>
+        <button id="save-board" class="button button-outline" type="button" disabled>Save board…</button>
+        <button id="start" class="button button-primary" type="button" disabled>Start game ↗</button>
+        <p id="source-description" class="source-description"></p>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <section id="editor-layout" class="game-layout editor-layout" hidden>
+        <div class="board-column">
+          <div class="board-toolbar" role="toolbar" aria-label="Editing controls">
+            <button id="undo" class="button button-action" type="button" title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button id="redo" class="button button-action" type="button" title="Redo (Ctrl+Shift+Z or Ctrl+Y)">↷ Redo</button>
+            <button id="clear" class="button button-action" type="button" title="Remove every piece (can be undone)">Clear pieces</button>
+            <label class="symmetry-toggle" title="Repeat each edit for the opponent, rotated 180° about the middle of the board">
+              <input id="symmetry" type="checkbox"> Symmetric editing
+            </label>
+            <label class="beam-toggle"><input id="show-beams" type="checkbox" checked> Show laser paths</label>
+          </div>
+          <p id="editor-hint" class="editor-hint" aria-live="polite"></p>
+          <div class="board-frame">
+            <div id="board-stage" class="board-stage">
+              <div id="board" class="board editor-board" role="grid" aria-label="Board being edited"></div>
+              <svg id="board-overlay" class="board-overlay" aria-hidden="true"></svg>
+            </div>
+          </div>
+          <div class="board-footer">
+            <span><i class="legend-mirror"></i> Mirror</span>
+            <span><i class="legend-split"></i> Splits the beam</span>
+            <span><i class="legend-vulnerable"></i> Destroyed if hit on this side</span>
+            <span><i class="legend-shield"></i> Blocks the beam</span>
+            <span><i class="legend-beam"></i> Laser path</span>
+            <span><i class="legend-space"></i> Special space</span>
+            <span id="legend-pair" hidden><i class="legend-pair"></i> Edited along with it</span>
+            <span class="coordinates">(x, y) &nbsp; x → &nbsp; y ↓</span>
+          </div>
+          <p class="shortcuts"><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd> turn · <kbd>Delete</kbd> remove · <kbd>Esc</kbd> deselect · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</p>
+        </div>
+
+        <aside class="sidebar">
+          <section id="symmetry-panel" class="panel" aria-live="polite" hidden>
+            <div class="panel-label">SYMMETRY</div>
+            <p id="symmetry-status" class="check-summary"></p>
+            <div id="symmetry-fixes" class="symmetry-fixes"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-label">ADD A PIECE</div>
+            <div id="palette-owners" class="palette-owners" role="group" aria-label="Side to add pieces for"></div>
+            <div id="palette" class="palette"></div>
+            <p class="muted">Drag a piece onto the board, or click it and then click squares.</p>
+          </section>
+
+          <section class="panel">
+            <div class="panel-label">SELECTED PIECE</div>
+            <h3 id="selected-name" class="inspector-name">Nothing selected</h3>
+            <div id="piece-tools" class="piece-actions" hidden>
+              <button id="turn-left" class="button button-action" type="button">
+                <span id="turn-left-preview" class="rotate-preview"></span>↶ <span>Turn left</span>
+              </button>
+              <button id="turn-right" class="button button-action" type="button">
+                <span id="turn-right-preview" class="rotate-preview"></span>↷ <span>Turn right</span>
+              </button>
+              <button id="remove" class="button button-action remove-piece" type="button">Remove piece</button>
+            </div>
+            <div id="inspector" class="inspector" hidden></div>
+          </section>
+
+          <section class="panel" aria-live="polite">
+            <div class="panel-label">BOARD CHECK</div>
+            <p id="check-summary" class="check-summary"></p>
+            <ul id="check-list" class="check-list"></ul>
+          </section>
+
+          <details id="advanced" class="panel advanced">
+            <summary>Advanced: setup JSON</summary>
+            <p class="muted">For board size, players, piece rules and special spaces, or to share a board.</p>
+            <textarea id="setup-json" aria-label="Setup JSON" spellcheck="false"></textarea>
+            <p id="json-error" class="dialog-error" role="alert" hidden></p>
+            <button id="apply-json" class="button button-action" type="button">Apply JSON to board</button>
+          </details>
+        </aside>
+      </section>
+
+      <dialog id="start-dialog" class="new-game-dialog" aria-labelledby="start-title">
+        <form id="start-form" method="dialog">
+          <div class="dialog-heading">
+            <div>
+              <div class="eyebrow">YOUR BOARD</div>
+              <h2 id="start-title">Who's playing?</h2>
+            </div>
+            <button class="icon-button" type="button" data-close aria-label="Close">✕</button>
+          </div>
+          <div id="player-rows" class="player-rows"></div>
+          <p id="dialog-error" class="dialog-error" role="alert" hidden></p>
+          <div class="dialog-actions">
+            <button class="button button-outline" type="button" data-close>Keep editing</button>
+            <button id="start-confirm" class="button button-primary" type="submit">Start game ↗</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="save-dialog" class="new-game-dialog" aria-labelledby="save-title">
+        <form id="save-form" method="dialog">
+          <div class="dialog-heading">
+            <div>
+              <div class="eyebrow">YOUR BOARDS</div>
+              <h2 id="save-title">Save board</h2>
+            </div>
+            <button class="icon-button" type="button" data-close aria-label="Close">✕</button>
+          </div>
+          <label class="field">
+            <span class="panel-label">NAME</span>
+            <input id="save-name" type="text" maxlength="80" autocomplete="off" required>
+          </label>
+          <p id="save-name-preview" class="engine-description"></p>
+          <label class="field save-description">
+            <span class="panel-label">DESCRIPTION (OPTIONAL)</span>
+            <input id="save-description" type="text" maxlength="500" autocomplete="off">
+          </label>
+          <p id="save-error" class="dialog-error" role="alert" hidden></p>
+          <div class="dialog-actions">
+            <button class="button button-outline" type="button" data-close>Cancel</button>
+            <button id="save-confirm" class="button button-primary" type="submit">Save board</button>
+          </div>
+        </form>
+      </dialog>
+
+      <div id="drag-ghost" class="drag-ghost" aria-hidden="true" hidden></div>
+
+      <footer class="footer"><span>LASER CHESS</span><span>Powered by your local game server</span></footer>
+    </main>
+  </body>
+</html>

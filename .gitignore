@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Packaging and build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Type checker and lint caches
+.mypy_cache/
+.pyre/
+.pytype/
+.ruff_cache/
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.sublime-* 
+
+# Environment and local configuration
+.env
+.env.*
+!.env.example
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+
+
+# Project specific folders
+saved_games/pending_matches/
+experiments/

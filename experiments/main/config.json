@@ -1,0 +1,1451 @@
+{
+  "depth": 3,
+  "entrants": [
+    {
+      "engine": "random",
+      "label": "random",
+      "options": {
+        "seed": null
+      }
+    },
+    {
+      "engine": "greedy",
+      "label": "greedy",
+      "options": {
+        "seed": null
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-baseline",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-material-only",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.0,
+          "material": 1.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 0.0,
+          "threat_waiting": 0.0
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-material-heavy",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 5.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-threats-only",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.0,
+          "material": 0.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 1.0,
+          "threat_waiting": 1.0
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-threat-now-heavy",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 5.0,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-threat-later-heavy",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 5.0
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-no-threats",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 0.0,
+          "threat_waiting": 0.0
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-coverage-heavy",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.5,
+          "material": 1.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-coverage-only",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 1.0,
+          "material": 0.0,
+          "mobility": 0.0,
+          "royal_value": 20.0,
+          "threat_to_move": 0.0,
+          "threat_waiting": 0.0
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-royal-huge",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "royal_value": 200.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-royal-small",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "royal_value": 2.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-lasers-precious",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "piece_values": {
+            "laser": 20.0
+          },
+          "royal_value": 20.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-mirrors-precious",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "piece_values": {
+            "mirror": 10.0
+          },
+          "royal_value": 20.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-defenders-precious",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1.0,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 10.0
+          },
+          "royal_value": 20.0,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-01",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.12,
+          "material": 0.68,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 0.85,
+            "double_mirror": 4.8,
+            "laser": 4.4,
+            "mirror": 3.75,
+            "splitter": 4.4,
+            "switch": 6.3
+          },
+          "royal_value": 9.8,
+          "threat_to_move": 1.1,
+          "threat_waiting": 0.51
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-02",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.012,
+          "material": 1.65,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 0.72,
+            "double_mirror": 6.4,
+            "laser": 3.72,
+            "mirror": 3.75,
+            "splitter": 5.2,
+            "switch": 5.85
+          },
+          "royal_value": 28.0,
+          "threat_to_move": 1.55,
+          "threat_waiting": 0.59
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-03",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.15,
+          "material": 0.82,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 2.5,
+            "double_mirror": 4.0,
+            "laser": 2.24,
+            "mirror": 2.0,
+            "splitter": 4.4,
+            "switch": 3.38
+          },
+          "royal_value": 41.0,
+          "threat_to_move": 0.65,
+          "threat_waiting": 0.98
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-04",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.042,
+          "material": 1.19,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 1.62,
+            "double_mirror": 3.32,
+            "laser": 3.6,
+            "mirror": 2.17,
+            "splitter": 4.4,
+            "switch": 4.5
+          },
+          "royal_value": 8.4,
+          "threat_to_move": 1.78,
+          "threat_waiting": 0.7
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-05",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.046,
+          "material": 0.67,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 2.25,
+            "double_mirror": 2.88,
+            "laser": 3.56,
+            "mirror": 4.5,
+            "splitter": 3.88,
+            "switch": 4.5
+          },
+          "royal_value": 22.0,
+          "threat_to_move": 1.11,
+          "threat_waiting": 0.75
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-06",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.006,
+          "material": 0.54,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 2.12,
+            "double_mirror": 2.32,
+            "laser": 4.8,
+            "mirror": 2.4,
+            "splitter": 3.92,
+            "switch": 3.1
+          },
+          "royal_value": 33.0,
+          "threat_to_move": 0.6,
+          "threat_waiting": 0.13
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-07",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.028,
+          "material": 1.83,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 2.5,
+            "double_mirror": 4.4,
+            "laser": 4.4,
+            "mirror": 3.25,
+            "splitter": 3.08,
+            "switch": 6.75
+          },
+          "royal_value": 52.0,
+          "threat_to_move": 1.33,
+          "threat_waiting": 0.46
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-08",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.025,
+          "material": 1.25,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 0.91,
+            "double_mirror": 2.08,
+            "laser": 4.8,
+            "mirror": 2.75,
+            "splitter": 3.76,
+            "switch": 4.5
+          },
+          "royal_value": 14.0,
+          "threat_to_move": 1.06,
+          "threat_waiting": 0.88
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-09",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.03,
+          "material": 1.23,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 2.0,
+            "double_mirror": 6.0,
+            "laser": 4.4,
+            "mirror": 4.5,
+            "splitter": 6.4,
+            "switch": 3.51
+          },
+          "royal_value": 22.0,
+          "threat_to_move": 1.86,
+          "threat_waiting": 0.26
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-10",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.091,
+          "material": 1.88,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 1.17,
+            "double_mirror": 7.6,
+            "laser": 7.6,
+            "mirror": 4.0,
+            "splitter": 3.88,
+            "switch": 2.48
+          },
+          "royal_value": 23.0,
+          "threat_to_move": 0.38,
+          "threat_waiting": 0.69
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-11",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.079,
+          "material": 0.9,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 1.16,
+            "double_mirror": 2.04,
+            "laser": 2.0,
+            "mirror": 2.75,
+            "splitter": 7.2,
+            "switch": 2.52
+          },
+          "royal_value": 18.0,
+          "threat_to_move": 1.1,
+          "threat_waiting": 0.1
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    },
+    {
+      "engine": "alphabeta",
+      "label": "d3-sample-12",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.08,
+          "material": 1.69,
+          "mobility": 0.0,
+          "piece_values": {
+            "defender": 1.62,
+            "double_mirror": 4.8,
+            "laser": 2.48,
+            "mirror": 1.93,
+            "splitter": 4.4,
+            "switch": 6.75
+          },
+          "royal_value": 55.0,
+          "threat_to_move": 0.65,
+          "threat_waiting": 0.62
+        },
+        "seed": null,
+        "time_limit": 60.0
+      }
+    }
+  ],
+  "final_openings": 60,
+  "finalists": 6,
+  "identities": {
+    "d3-baseline": {
+      "engine": "alphabeta",
+      "label": "d3-baseline",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-coverage-heavy": {
+      "engine": "alphabeta",
+      "label": "d3-coverage-heavy",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.5,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-coverage-only": {
+      "engine": "alphabeta",
+      "label": "d3-coverage-only",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 1,
+          "material": 0,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 0,
+          "threat_waiting": 0
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-defenders-precious": {
+      "engine": "alphabeta",
+      "label": "d3-defenders-precious",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 10
+          },
+          "royal_value": 20,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-lasers-precious": {
+      "engine": "alphabeta",
+      "label": "d3-lasers-precious",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {
+            "laser": 20
+          },
+          "royal_value": 20,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-material-heavy": {
+      "engine": "alphabeta",
+      "label": "d3-material-heavy",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 5,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-material-only": {
+      "engine": "alphabeta",
+      "label": "d3-material-only",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 0,
+          "threat_waiting": 0
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-mirrors-precious": {
+      "engine": "alphabeta",
+      "label": "d3-mirrors-precious",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {
+            "mirror": 10
+          },
+          "royal_value": 20,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-no-threats": {
+      "engine": "alphabeta",
+      "label": "d3-no-threats",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 0,
+          "threat_waiting": 0
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-royal-huge": {
+      "engine": "alphabeta",
+      "label": "d3-royal-huge",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 200,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-royal-small": {
+      "engine": "alphabeta",
+      "label": "d3-royal-small",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 2,
+          "threat_to_move": 0.8,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-01": {
+      "engine": "alphabeta",
+      "label": "d3-sample-01",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.12,
+          "material": 0.68,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 0.85,
+            "double_mirror": 4.8,
+            "laser": 4.4,
+            "mirror": 3.75,
+            "splitter": 4.4,
+            "switch": 6.3
+          },
+          "royal_value": 9.8,
+          "threat_to_move": 1.1,
+          "threat_waiting": 0.51
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-02": {
+      "engine": "alphabeta",
+      "label": "d3-sample-02",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.012,
+          "material": 1.65,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 0.72,
+            "double_mirror": 6.4,
+            "laser": 3.72,
+            "mirror": 3.75,
+            "splitter": 5.2,
+            "switch": 5.85
+          },
+          "royal_value": 28,
+          "threat_to_move": 1.55,
+          "threat_waiting": 0.59
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-03": {
+      "engine": "alphabeta",
+      "label": "d3-sample-03",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.15,
+          "material": 0.82,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 2.5,
+            "double_mirror": 4,
+            "laser": 2.24,
+            "mirror": 2,
+            "splitter": 4.4,
+            "switch": 3.38
+          },
+          "royal_value": 41,
+          "threat_to_move": 0.65,
+          "threat_waiting": 0.98
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-04": {
+      "engine": "alphabeta",
+      "label": "d3-sample-04",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.042,
+          "material": 1.19,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 1.62,
+            "double_mirror": 3.32,
+            "laser": 3.6,
+            "mirror": 2.17,
+            "splitter": 4.4,
+            "switch": 4.5
+          },
+          "royal_value": 8.4,
+          "threat_to_move": 1.78,
+          "threat_waiting": 0.7
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-05": {
+      "engine": "alphabeta",
+      "label": "d3-sample-05",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.046,
+          "material": 0.67,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 2.25,
+            "double_mirror": 2.88,
+            "laser": 3.56,
+            "mirror": 4.5,
+            "splitter": 3.88,
+            "switch": 4.5
+          },
+          "royal_value": 22,
+          "threat_to_move": 1.11,
+          "threat_waiting": 0.75
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-06": {
+      "engine": "alphabeta",
+      "label": "d3-sample-06",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.006,
+          "material": 0.54,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 2.12,
+            "double_mirror": 2.32,
+            "laser": 4.8,
+            "mirror": 2.4,
+            "splitter": 3.92,
+            "switch": 3.1
+          },
+          "royal_value": 33,
+          "threat_to_move": 0.6,
+          "threat_waiting": 0.13
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-07": {
+      "engine": "alphabeta",
+      "label": "d3-sample-07",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.028,
+          "material": 1.83,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 2.5,
+            "double_mirror": 4.4,
+            "laser": 4.4,
+            "mirror": 3.25,
+            "splitter": 3.08,
+            "switch": 6.75
+          },
+          "royal_value": 52,
+          "threat_to_move": 1.33,
+          "threat_waiting": 0.46
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-08": {
+      "engine": "alphabeta",
+      "label": "d3-sample-08",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.025,
+          "material": 1.25,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 0.91,
+            "double_mirror": 2.08,
+            "laser": 4.8,
+            "mirror": 2.75,
+            "splitter": 3.76,
+            "switch": 4.5
+          },
+          "royal_value": 14,
+          "threat_to_move": 1.06,
+          "threat_waiting": 0.88
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-09": {
+      "engine": "alphabeta",
+      "label": "d3-sample-09",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.03,
+          "material": 1.23,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 2,
+            "double_mirror": 6,
+            "laser": 4.4,
+            "mirror": 4.5,
+            "splitter": 6.4,
+            "switch": 3.51
+          },
+          "royal_value": 22,
+          "threat_to_move": 1.86,
+          "threat_waiting": 0.26
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-10": {
+      "engine": "alphabeta",
+      "label": "d3-sample-10",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.091,
+          "material": 1.88,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 1.17,
+            "double_mirror": 7.6,
+            "laser": 7.6,
+            "mirror": 4,
+            "splitter": 3.88,
+            "switch": 2.48
+          },
+          "royal_value": 23,
+          "threat_to_move": 0.38,
+          "threat_waiting": 0.69
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-11": {
+      "engine": "alphabeta",
+      "label": "d3-sample-11",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.079,
+          "material": 0.9,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 1.16,
+            "double_mirror": 2.04,
+            "laser": 2,
+            "mirror": 2.75,
+            "splitter": 7.2,
+            "switch": 2.52
+          },
+          "royal_value": 18,
+          "threat_to_move": 1.1,
+          "threat_waiting": 0.1
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-sample-12": {
+      "engine": "alphabeta",
+      "label": "d3-sample-12",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.08,
+          "material": 1.69,
+          "mobility": 0,
+          "piece_values": {
+            "defender": 1.62,
+            "double_mirror": 4.8,
+            "laser": 2.48,
+            "mirror": 1.93,
+            "splitter": 4.4,
+            "switch": 6.75
+          },
+          "royal_value": 55,
+          "threat_to_move": 0.65,
+          "threat_waiting": 0.62
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-threat-later-heavy": {
+      "engine": "alphabeta",
+      "label": "d3-threat-later-heavy",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 0.8,
+          "threat_waiting": 5
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-threat-now-heavy": {
+      "engine": "alphabeta",
+      "label": "d3-threat-now-heavy",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0.02,
+          "material": 1,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 5,
+          "threat_waiting": 0.3
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "d3-threats-only": {
+      "engine": "alphabeta",
+      "label": "d3-threats-only",
+      "options": {
+        "depth": 3,
+        "evaluator": "standard",
+        "evaluator_params": {
+          "coverage": 0,
+          "material": 0,
+          "mobility": 0,
+          "piece_values": {},
+          "royal_value": 20,
+          "threat_to_move": 1,
+          "threat_waiting": 1
+        },
+        "time_limit": 60
+      },
+      "version": "595e6ee2.4e3b2fae"
+    },
+    "greedy": {
+      "engine": "greedy",
+      "label": "greedy",
+      "options": {},
+      "version": "a0d28ff8"
+    },
+    "random": {
+      "engine": "random",
+      "label": "random",
+      "options": {},
+      "version": "6cfb7fda"
+    }
+  },
+  "openings": 4,
+  "samples": 12,
+  "seed": 1,
+  "setup": {
+    "height": 8,
+    "piece_types": {
+      "defender": {
+        "destroy_on_hit": [
+          false,
+          true,
+          true,
+          true
+        ],
+        "ray_map": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "rotate": true
+      },
+      "double_mirror": {
+        "destroy_on_hit": false,
+        "ray_map": [
+          1,
+          0,
+          3,
+          2
+        ],
+        "rotate": true
+      },
+      "king": {
+        "destroy_on_hit": true
+      },
+      "laser": {
+        "fire": true,
+        "moves": [],
+        "rotate": true
+      },
+      "mirror": {
+        "destroy_on_hit": [
+          false,
+          false,
+          true,
+          true
+        ],
+        "ray_map": [
+          3,
+          2,
+          null,
+          null
+        ],
+        "rotate": true
+      },
+      "splitter": {
+        "destroy_on_hit": false,
+        "ray_map": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "rotate": true
+      },
+      "switch": {
+        "destroy_on_hit": false,
+        "ray_map": [
+          1,
+          0,
+          3,
+          2
+        ],
+        "rotate": true,
+        "swap": true
+      }
+    },
+    "pieces": [
+      {
+        "id": "red-laser",
+        "kind": "laser",
+        "orientation": 0,
+        "owner": "red",
+        "x": 0,
+        "y": 7
+      },
+      {
+        "id": "red-king",
+        "kind": "king",
+        "orientation": 0,
+        "owner": "red",
+        "x": 7,
+        "y": 6
+      },
+      {
+        "id": "red-defender-1",
+        "kind": "defender",
+        "orientation": 2,
+        "owner": "red",
+        "x": 6,
+        "y": 6
+      },
+      {
+        "id": "red-defender-2",
+        "kind": "defender",
+        "orientation": 2,
+        "owner": "red",
+        "x": 6,
+        "y": 5
+      },
+      {
+        "id": "red-mirror-1",
+        "kind": "mirror",
+        "orientation": 1,
+        "owner": "red",
+        "x": 3,
+        "y": 7
+      },
+      {
+        "id": "red-double-mirror",
+        "kind": "double_mirror",
+        "orientation": 3,
+        "owner": "red",
+        "x": 1,
+        "y": 6
+      },
+      {
+        "id": "red-switch",
+        "kind": "switch",
+        "orientation": 3,
+        "owner": "red",
+        "x": 5,
+        "y": 6
+      },
+      {
+        "id": "red-splitter",
+        "kind": "splitter",
+        "orientation": 0,
+        "owner": "red",
+        "x": 1,
+        "y": 7
+      },
+      {
+        "id": "red-mirror-2",
+        "kind": "mirror",
+        "orientation": 0,
+        "owner": "red",
+        "x": 8,
+        "y": 7
+      },
+      {
+        "id": "red-mirror-3",
+        "kind": "mirror",
+        "orientation": 0,
+        "owner": "red",
+        "x": 4,
+        "y": 6
+      },
+      {
+        "id": "blue-laser",
+        "kind": "laser",
+        "orientation": 2,
+        "owner": "blue",
+        "x": 9,
+        "y": 0
+      },
+      {
+        "id": "blue-king",
+        "kind": "king",
+        "orientation": 2,
+        "owner": "blue",
+        "x": 2,
+        "y": 1
+      },
+      {
+        "id": "blue-defender-1",
+        "kind": "defender",
+        "orientation": 0,
+        "owner": "blue",
+        "x": 3,
+        "y": 1
+      },
+      {
+        "id": "blue-defender-2",
+        "kind": "defender",
+        "orientation": 0,
+        "owner": "blue",
+        "x": 3,
+        "y": 2
+      },
+      {
+        "id": "blue-mirror-1",
+        "kind": "mirror",
+        "orientation": 3,
+        "owner": "blue",
+        "x": 6,
+        "y": 0
+      },
+      {
+        "id": "blue-double-mirror",
+        "kind": "double_mirror",
+        "orientation": 1,
+        "owner": "blue",
+        "x": 8,
+        "y": 1
+      },
+      {
+        "id": "blue-switch",
+        "kind": "switch",
+        "orientation": 1,
+        "owner": "blue",
+        "x": 4,
+        "y": 1
+      },
+      {
+        "id": "blue-splitter",
+        "kind": "splitter",
+        "orientation": 2,
+        "owner": "blue",
+        "x": 8,
+        "y": 0
+      },
+      {
+        "id": "blue-mirror-2",
+        "kind": "mirror",
+        "orientation": 2,
+        "owner": "blue",
+        "x": 1,
+        "y": 0
+      },
+      {
+        "id": "blue-mirror-3",
+        "kind": "mirror",
+        "orientation": 2,
+        "owner": "blue",
+        "x": 5,
+        "y": 1
+      }
+    ],
+    "players": [
+      "red",
+      "blue"
+    ],
+    "royal_piece_types": [
+      "king"
+    ],
+    "width": 10
+  }
+}
