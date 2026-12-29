@@ -77,6 +77,10 @@ h1, h2, h3, p { margin-top: 0; }
 .square.legal.special::before { inset: auto; border: 0; border-radius: 50%; }
 .square:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
 .space-restriction { position: absolute; z-index: 3; top: 2px; right: 3px; padding: 1px 3px; border-radius: 3px; background: #151a12dc; color: #eff8d7; font: 700 clamp(6px, .7vw, 8px) "DM Mono", monospace; }
+.space-restriction.red { color: var(--red); }
+.space-restriction.blue { color: #9cb8dc; }
+.space-restriction.violet { color: #d4b5f2; }
+.space-restriction.teal { color: #93ded6; }
 .piece { position: absolute; z-index: 2; top: 5%; left: 5%; width: 90%; height: 90%; pointer-events: none; }
 .axis { position: absolute; z-index: 1; color: #182017; font: 700 8px/1 "DM Mono", monospace; pointer-events: none; }
 .square.dark .axis { color: #d5dfcc; }

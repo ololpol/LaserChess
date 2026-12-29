@@ -479,6 +479,7 @@ function renderBoard() {
       if (space?.allowed_owners) {
         const restriction = document.createElement("span");
         restriction.className = "space-restriction";
+        if (space.allowed_owners.length === 1) restriction.classList.add(PieceArt.color(state.game.players, space.allowed_owners[0]).name);
         restriction.textContent = space.allowed_owners.map((owner) => owner.slice(0, 1).toUpperCase()).join("/");
         restriction.title = `Only ${space.allowed_owners.join(" or ")} may enter`;
         cell.append(restriction);
@@ -570,6 +571,7 @@ function renderTurn() {
       repetition: "Drawn: the position occurred three times",
       "move-limit": `Drawn: ${game.draw_after_quiet_moves} moves without a piece destroyed`,
       "mutual-destruction": "Drawn: both kings destroyed",
+      "insufficient-material": "Drawn: insufficient material, no lasers are left",
       "engine-error": `Engine error: ${game.current_player} lost`,
     }[game.end_reason] || "Game complete";
     [message, badge] = [outcome ? `${why}, recorded on the leaderboard` : why, "GAME OVER"];

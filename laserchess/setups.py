@@ -18,7 +18,7 @@ re-measured with the same protocol after it was fixed (2026-12-15).
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
+from typing import Any, Sequence
 
 DEFAULT_SETUP = "balanced-10x8"
 
@@ -33,11 +33,21 @@ PIECE_TYPES: dict[str, Any] = {
 }
 
 
-def _symmetric(width: int, height: int, red: list[tuple[str, int, int, int]], description: str) -> dict[str, Any]:
+def _symmetric(
+    width: int,
+    height: int,
+    red: list[tuple[str, int, int, int]],
+    description: str,
+    red_only: Sequence[tuple[int, int]] = (),
+) -> dict[str, Any]:
     """Build a red/blue setup where blue's pieces are red's rotated 180 degrees.
 
     ``red`` lists ``(kind, x, y, orientation)``. Ids are ``<owner>-<kind>``,
     numbered (``red-mirror-1``) when a player has several of a kind.
+
+    ``red_only`` lists squares ``(x, y)`` that only red's pieces may enter
+    (``allowed_owners``); the same squares rotated 180 degrees become blue-only.
+    Beams pass through them as through any empty square.
     """
     pieces = []
     for owner in ("red", "blue"):
@@ -51,6 +61,9 @@ def _symmetric(width: int, height: int, red: list[tuple[str, int, int, int]], de
             pieces.append(
                 {"id": piece_id, "kind": kind, "owner": owner, "x": x, "y": y, "orientation": orientation}
             )
+    spaces = [{"x": x, "y": y, "allowed_owners": ["red"]} for x, y in red_only] + [
+        {"x": width - 1 - x, "y": height - 1 - y, "allowed_owners": ["blue"]} for x, y in red_only
+    ]
     return {
         "description": description,
         "setup": {
@@ -60,8 +73,50 @@ def _symmetric(width: int, height: int, red: list[tuple[str, int, int, int]], de
             "piece_types": PIECE_TYPES,
             "royal_piece_types": ["king"],
             "pieces": pieces,
+            **({"spaces": spaces} if spaces else {}),
         },
     }
+
+
+# Red's pieces on boards that are reused with restricted squares.
+BALANCED_10X8: list[tuple[str, int, int, int]] = [
+    ("laser", 0, 7, 0),
+    ("king", 7, 6, 0),
+    ("defender", 6, 6, 2),
+    ("defender", 6, 5, 2),
+    ("mirror", 3, 7, 1),
+    ("double_mirror", 1, 6, 3),
+    ("switch", 5, 6, 3),
+    ("splitter", 1, 7, 0),
+    ("mirror", 8, 7, 0),
+    ("mirror", 4, 6, 0),
+]
+
+CANDIDATE_142: list[tuple[str, int, int, int]] = [
+    ("laser", 0, 7, 1),
+    ("king", 4, 6, 0),
+    ("defender", 4, 5, 2),
+    ("defender", 3, 5, 2),
+    ("mirror", 5, 6, 0),
+    ("double_mirror", 1, 6, 1),
+    ("switch", 9, 5, 0),
+    ("splitter", 7, 5, 0),
+    ("mirror", 1, 4, 3),
+    ("mirror", 2, 4, 3),
+]
+
+COMPACT_8X8: list[tuple[str, int, int, int]] = [
+    ("laser", 0, 7, 0),
+    ("king", 3, 6, 0),
+    ("defender", 3, 5, 2),
+    ("defender", 4, 6, 2),
+    ("mirror", 2, 7, 2),
+    ("double_mirror", 1, 4, 1),
+    ("switch", 3, 4, 2),
+    ("splitter", 4, 4, 0),
+    ("mirror", 3, 7, 0),
+    ("mirror", 5, 7, 0),
+]
 
 
 SETUPS: dict[str, dict[str, Any]] = {
@@ -72,18 +127,7 @@ SETUPS: dict[str, dict[str, Any]] = {
             "The default sample board; evenly balanced and fairly decisive. "
             "Experiment candidate #122: first player 41 wins, second player 43 wins, 36 draws in 120 self-play games."
         ),
-        red=[
-            ("laser", 0, 7, 0),
-            ("king", 7, 6, 0),
-            ("defender", 6, 6, 2),
-            ("defender", 6, 5, 2),
-            ("mirror", 3, 7, 1),
-            ("double_mirror", 1, 6, 3),
-            ("switch", 5, 6, 3),
-            ("splitter", 1, 7, 0),
-            ("mirror", 8, 7, 0),
-            ("mirror", 4, 6, 0),
-        ],
+        red=BALANCED_10X8,
     ),
     "candidate-129": _symmetric(
         width=10,
@@ -112,18 +156,7 @@ SETUPS: dict[str, dict[str, Any]] = {
             "Round-3 finalist. Fairly even. "
             "Experiment candidate #142: first player 24 wins, second player 26 wins, 70 draws in 120 self-play games."
         ),
-        red=[
-            ("laser", 0, 7, 1),
-            ("king", 4, 6, 0),
-            ("defender", 4, 5, 2),
-            ("defender", 3, 5, 2),
-            ("mirror", 5, 6, 0),
-            ("double_mirror", 1, 6, 1),
-            ("switch", 9, 5, 0),
-            ("splitter", 7, 5, 0),
-            ("mirror", 1, 4, 3),
-            ("mirror", 2, 4, 3),
-        ],
+        red=CANDIDATE_142,
     ),
     "candidate-126": _symmetric(
         width=10,
@@ -152,18 +185,42 @@ SETUPS: dict[str, dict[str, Any]] = {
             "The best 8x8 layout (round 2). Smaller and faster, but drawish. "
             "Experiment candidate #229: first player 8 wins, second player 7 wins, 33 draws in 48 self-play games."
         ),
-        red=[
-            ("laser", 0, 7, 0),
-            ("king", 3, 6, 0),
-            ("defender", 3, 5, 2),
-            ("defender", 4, 6, 2),
-            ("mirror", 2, 7, 2),
-            ("double_mirror", 1, 4, 1),
-            ("switch", 3, 4, 2),
-            ("splitter", 4, 4, 0),
-            ("mirror", 3, 7, 0),
-            ("mirror", 5, 7, 0),
-        ],
+        red=COMPACT_8X8,
+    ),
+    "guarded-kings-10x8": _symmetric(
+        width=10,
+        height=8,
+        description=(
+            "The default layout, but the five empty squares around each king can be entered only by that "
+            "king's side, so enemies cannot park a mirror or swap a piece next to it. Lasers still pass through. "
+            "More drawish than the default: first player 7 wins, second player 15 wins, 18 draws in 40 self-play "
+            "games (depth 4, 0.25 s; the default scored 14 / 17 / 9 in the same test)."
+        ),
+        red=BALANCED_10X8,
+        red_only=[(7, 5), (8, 5), (8, 6), (6, 7), (7, 7)],
+    ),
+    "home-ranks-8x8": _symmetric(
+        width=8,
+        height=8,
+        description=(
+            "The compact 8x8 layout where each side's back rank belongs to it: red's bottom row and "
+            "blue's top row can only be entered by their owner's pieces. Very drawish: first player 2 wins, "
+            "second player 2 wins, 36 draws in 40 self-play games (depth 4, 0.25 s; compact-8x8 scored 6 / 5 / 29)."
+        ),
+        red=COMPACT_8X8,
+        red_only=[(x, 7) for x in range(8)],
+    ),
+    "one-way-lanes-10x8": _symmetric(
+        width=10,
+        height=8,
+        description=(
+            "Candidate-142 with one-way crossings: the left half of row 4 is red-only and the right half of "
+            "row 3 blue-only, so red crosses the middle on the left and blue on the right. Long games, more decisive "
+            "than candidate-142: first player 14 wins, second player 11 wins, 15 draws in 40 self-play games "
+            "(depth 4, 0.25 s; candidate-142 scored 8 / 11 / 21)."
+        ),
+        red=CANDIDATE_142,
+        red_only=[(x, 4) for x in range(5)],
     ),
     "original-8x8": {
         "description": (

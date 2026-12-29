@@ -7,6 +7,7 @@ const LeaderboardModel = (() => {
     "mutual-destruction": "Both kings destroyed",
     repetition: "Repetition",
     "move-limit": "No capture limit",
+    "insufficient-material": "Insufficient material",
     "engine-error": "Engine error",
     "max-turns": "Turn limit",
     "no-actions": "No legal move",

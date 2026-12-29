@@ -22,7 +22,7 @@ from fixtures import small_setup
 JSON_TYPE = {"Content-Type": "application/json"}
 RED_STEP = {"type": "move", "piece_id": "red-king", "x": 0, "y": 2}
 GREEDY = {"type": "engine", "engine": "greedy", "options": {"seed": 4}}
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class SlowEngine(Engine):

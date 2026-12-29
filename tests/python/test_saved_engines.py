@@ -14,7 +14,7 @@ from laserchess.engines import EngineError
 from fixtures import small_setup
 from test_leaderboard import ServerCase, match
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class CommandLineTests(unittest.TestCase):

@@ -107,6 +107,10 @@ def _hit_values(value: Any, label: str) -> bool | tuple[bool, bool, bool, bool]:
 DIRECTIONS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 
 REPETITION_LIMIT = 3  # a position that occurs this many times draws the game
+# A firing piece's default destroy_on_hit: a beam hitting its front, the face it fires from, is
+# absorbed. The entries are indexed by the beam's travel direction, and one hitting the front of
+# a north-facing laser travels south.
+FIRING_PIECE_DESTROY_ON_HIT = [True, True, False, True]
 DEFAULT_QUIET_LIMIT = 30  # so do this many actions in a row (by all players) that destroy nothing
 
 DEFAULT_MOVES = (
@@ -122,9 +126,10 @@ class Game:
     Direction values are clockwise: 0=north, 1=east, 2=south, 3=west.
 
     A game without a winner is drawn when the same position, with the same
-    player to move, occurs for the third time, or after
+    player to move, occurs for the third time, after
     ``draw_after_quiet_moves`` actions in a row (setup key, default 30, counting
-    every player's actions) that destroy no piece.
+    every player's actions) that destroy no piece, or as soon as an action
+    destroys the last firing piece on the board ("insufficient-material").
     """
 
     def __init__(self, setup: dict[str, Any]):
@@ -165,15 +170,16 @@ class Game:
                 if flag in definition and type(definition[flag]) is not bool:
                     raise GameError(f"piece_types.{name}.{flag} must be a boolean.")
             ray_map = definition.get("ray_map")
+            can_fire = definition.get("fire", False) is True
             self.piece_types[name] = PieceType(
                 name=name,
                 moves=tuple((move[0], move[1]) for move in moves),
                 can_rotate=definition.get("rotate", False) is True,
-                can_fire=definition.get("fire", False) is True,
+                can_fire=can_fire,
                 can_swap=definition.get("swap", False) is True,
                 ray_map=_ray_values(ray_map, f"piece_types.{name}.ray_map") if ray_map is not None else None,
                 destroy_on_hit=_hit_values(
-                    definition.get("destroy_on_hit", True),
+                    definition.get("destroy_on_hit", FIRING_PIECE_DESTROY_ON_HIT if can_fire else True),
                     f"piece_types.{name}.destroy_on_hit",
                 ),
             )
@@ -480,7 +486,7 @@ class Game:
         self.repetitions = self._occurrences[key] = self._occurrences.get(key, 0) + 1
         self._undo.append((moved, destroyed, order, position_hash, occurrences, prior))
         if not self.game_over:
-            self._check_draw()
+            self._check_draw(lost_laser=any(self.piece_types[item.kind].can_fire for item in destroyed))
         self.last_action = resolution
         return resolution
 
@@ -668,8 +674,12 @@ class Game:
     def _piece_hash(self, piece: Piece, x: int, y: int, orientation: int) -> int:
         return hash((x, y, piece.kind, piece.owner, orientation % self._symmetry[piece.kind]))
 
-    def _check_draw(self) -> None:
-        if self.repetitions >= REPETITION_LIMIT:
+    def _check_draw(self, lost_laser: bool) -> None:
+        """End a game without a winner by the draw rules. ``lost_laser``: this action destroyed a firing piece."""
+        if lost_laser and not any(self.piece_types[piece.kind].can_fire for piece in self.pieces.values()):
+            # Nothing can fire any more, so no piece can ever be destroyed again.
+            self.end_reason = "insufficient-material"
+        elif self.repetitions >= REPETITION_LIMIT:
             self.end_reason = "repetition"
         elif self.quiet_moves >= self.draw_after_quiet_moves:
             self.end_reason = "move-limit"

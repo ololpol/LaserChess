@@ -123,7 +123,7 @@ class GameTests(unittest.TestCase):
                     self.assertEqual(beam["stop_reason"], "piece")
 
     def test_documented_mirror_matches_the_shipped_mirror(self):
-        readme = Path(__file__).resolve().parent.parent / "README.md"
+        readme = Path(__file__).resolve().parents[2] / "README.md"
         example = re.search(r'```json\n(\{\n  "setup".*?)\n```', readme.read_text(encoding="utf-8"), re.DOTALL)
         mirror = json.loads(example.group(1))["setup"]["piece_types"]["mirror"]
         self.assertEqual(mirror, PIECE_TYPES["mirror"])
@@ -314,6 +314,41 @@ class GameTests(unittest.TestCase):
         self.assertEqual(laser["stop_reason"], "piece")
         self.assertEqual(laser["destroyed"], ["mirror"])
         self.assertNotIn("mirror", game.pieces)
+
+    def _shoot_laser(self, target_orientation, laser_type=None):
+        """Red's laser fires east into a blue laser facing `target_orientation`; returns the game and red's shot."""
+        setup = {
+            "width": 4,
+            "height": 2,
+            "players": ["red", "blue"],
+            "piece_types": {"laser": laser_type or {"moves": [], "fire": True, "rotate": True}, "walker": {}},
+            "pieces": [
+                {"id": "red-laser", "kind": "laser", "owner": "red", "x": 0, "y": 1, "orientation": 1},
+                {"id": "blue-laser", "kind": "laser", "owner": "blue", "x": 3, "y": 1, "orientation": target_orientation},
+                {"id": "walker", "kind": "walker", "owner": "red", "x": 0, "y": 0},
+            ],
+        }
+        game = Game(setup)
+        result = game.apply_action({"type": "move", "piece_id": "walker", "x": 1, "y": 0})
+        return game, result["resolution"]["lasers"][0]
+
+    def test_laser_front_absorbs_beams(self):
+        # Facing west, the blue laser's front is toward red's beam.
+        game, shot = self._shoot_laser(3)
+        self.assertEqual((shot["destroyed"], shot["stop_reason"]), ([], "piece"))
+        self.assertIn("blue-laser", game.pieces)
+        self.assertEqual(game.as_dict()["piece_types"]["laser"]["destroy_on_hit"], [True, True, False, True])
+
+    def test_laser_sides_and_back_are_vulnerable(self):
+        for orientation in (0, 1, 2):
+            with self.subTest(orientation=orientation):
+                game, shot = self._shoot_laser(orientation)
+                self.assertEqual(shot["destroyed"], ["blue-laser"])
+                self.assertNotIn("blue-laser", game.pieces)
+
+    def test_laser_type_can_still_choose_its_vulnerable_sides(self):
+        game, shot = self._shoot_laser(3, {"moves": [], "fire": True, "rotate": True, "destroy_on_hit": True})
+        self.assertEqual(shot["destroyed"], ["blue-laser"])
 
     def test_laser_cannot_rotate_outside_board(self):
         setup = {

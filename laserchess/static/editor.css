@@ -18,10 +18,19 @@
 .editor-board .square { cursor: pointer; }
 .editor-board .has-piece { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .editor-board .drag-source .piece { opacity: .3; }
+.editor-board .movable-square { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.editor-board .square-drag-source .space-restriction, .editor-board .square-drag-source::before { opacity: .3; }
+.square-ghost { position: relative; width: 100%; height: 100%; box-sizing: border-box; border: 2px dashed #e6edba; border-radius: 6px; background: #d3f36b26; }
 .editor-board .drop-ok { box-shadow: inset 0 0 0 4px var(--lime); }
 .editor-board .drop-bad { box-shadow: inset 0 0 0 4px #ff5b45; }
 .editor-board.can-place .square:not(.has-piece):not(.unavailable):hover { box-shadow: inset 0 0 0 4px var(--lime); }
 .editor-board.can-place .unavailable { cursor: not-allowed; }
+.editor-board.can-mark .square:not(.unavailable):hover { box-shadow: inset 0 0 0 4px var(--lime); }
+.editor-board.can-mark .unavailable { cursor: not-allowed; }
+.square-tool-label { margin-top: 16px; }
+.square-tool-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+#square-tool { text-transform: none; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+#square-tool[aria-pressed="true"] { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }
 .editor-board .paired { outline: 3px dashed #6ff0ff; outline-offset: -4px; }
 .symmetry-toggle { display: flex; align-items: center; gap: 6px; color: #c6ccbd; font-size: 11px; cursor: pointer; }
 .symmetry-toggle:has(input:disabled) { opacity: .45; cursor: not-allowed; }

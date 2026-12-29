@@ -28,6 +28,8 @@
     overlay: byId("board-overlay"),
     owners: byId("palette-owners"),
     palette: byId("palette"),
+    squareTool: byId("square-tool"),
+    squareCount: byId("square-count"),
     selectedName: byId("selected-name"),
     pieceTools: byId("piece-tools"),
     turnLeft: byId("turn-left"),
@@ -61,6 +63,7 @@
     defaultName: null,
     owner: null, // the side the palette adds pieces for
     brush: null, // {kind, orientation} while placing pieces
+    squareTool: false, // whether clicks restrict squares to `owner`
     selectedId: null,
     message: null, // {text, tone} in place of the hint
     loadedRevisions: Object.create(null), // the version of each saved board that these edits started from
@@ -109,7 +112,9 @@
   /** The setup in the form PieceArt draws: with the engine's defaults filled in. */
   function artContext() {
     const { players, piece_types: types, royal_piece_types: royals } = model.setup;
-    const resolved = Object.entries(types).map(([name, type]) => [name, { ...type, destroy_on_hit: type.destroy_on_hit ?? true }]);
+    // As in the engine, a laser's front (the face it fires from) is protected unless the type says otherwise.
+    const hits = (type) => type.destroy_on_hit ?? (type.fire ? [true, true, false, true] : true);
+    const resolved = Object.entries(types).map(([name, type]) => [name, { ...type, destroy_on_hit: hits(type) }]);
     return { players, royal_piece_types: royals, piece_types: Object.fromEntries(resolved) };
   }
 
@@ -182,11 +187,16 @@
   function select(id) {
     state.selectedId = id;
     state.brush = null;
+    state.squareTool = false;
     state.message = null;
     render();
   }
 
   function clickSquare(x, y) {
+    if (state.squareTool) {
+      applyEdit(model.restrict(state.owner, x, y));
+      return;
+    }
     const piece = model.pieceAt(x, y);
     if (piece) {
       select(piece.id === state.selectedId ? null : piece.id);
@@ -222,6 +232,7 @@
     model.load(entry.setup, name);
     state.selectedId = null;
     state.brush = null;
+    state.squareTool = false;
     state.message = null;
     state.jsonEdited = false;
     showText(elements.jsonError, "");
@@ -262,8 +273,12 @@
   // ---------------------------------------------------------------- rendering
 
   function renderHint() {
-    let text = "Drag pieces to move them. Click a piece to turn or remove it.";
-    if (state.brush) {
+    let text = "Drag pieces or restricted squares to move them, or onto another to swap. Click a piece to turn or remove it.";
+    if (state.squareTool) {
+      text = `Click squares to make them ${state.owner}-only, or click a ${state.owner}-only square to open it again. `
+        + "Drag a restricted square to move it, even from under a piece. Esc when done.";
+      if (model.symmetric) text += " The opposite square is done for the other side.";
+    } else if (state.brush) {
       text = `Click empty squares to place a ${state.owner} ${Panels.kindName(state.brush.kind)}. Esc when done.`;
     } else if (state.selectedId !== null) {
       text = `${Panels.pieceName(model.find(state.selectedId))} selected: click an empty square to move it there.`;
@@ -272,6 +287,14 @@
     elements.hint.textContent = state.message?.text || text;
     elements.hint.classList.toggle("error", state.message?.tone === "error");
     elements.hint.classList.toggle("note", state.message?.tone === "note");
+  }
+
+  /** The corner label of a square only `owners` may enter. */
+  function restrictionTag(owners) {
+    const tag = Panels.element("span", "space-restriction", owners.map((owner) => owner[0].toUpperCase()).join("/"));
+    if (owners.length === 1) tag.classList.add(PieceArt.color(model.setup.players, owners[0]).name);
+    tag.title = `Only ${owners.join(" or ")} may enter`;
+    return tag;
   }
 
   function renderBoard(art) {
@@ -283,6 +306,7 @@
     elements.board.setAttribute("aria-rowcount", String(height));
     elements.board.setAttribute("aria-colcount", String(width));
     elements.board.classList.toggle("can-place", Boolean(state.brush));
+    elements.board.classList.toggle("can-mark", state.squareTool);
     const occupants = new Map(model.setup.pieces.map((piece) => [`${piece.x},${piece.y}`, piece]));
     const spaceAt = new Map(spaces.map((space) => [`${space.x},${space.y}`, space]));
     const selected = state.selectedId === null ? null : model.find(state.selectedId);
@@ -300,16 +324,26 @@
         cell.setAttribute("aria-label", `Square ${x}, ${y}${content}${restriction}`);
         if (space) cell.classList.add("special");
         if (space?.blocks_movement) cell.classList.add("blocked");
+        // A restricted square is dragged if no piece is on it, or first of all while restricting squares.
+        const reserved = EditorModel.reservedFor(space);
+        const dragsSquare = Boolean(reserved) && (!piece || state.squareTool);
+        if (dragsSquare) {
+          cell.classList.add("movable-square");
+          cell.addEventListener("pointerdown", (event) => beginDrag(event, { restriction: { owner: reserved, x, y }, source: cell }));
+        }
         if (piece) {
           cell.classList.add("has-piece");
           if (piece.id === state.selectedId) cell.classList.add("selected");
           if (piece.id === pairedId) cell.classList.add("paired");
           cell.append(PieceArt.icon(piece, art));
-          cell.addEventListener("pointerdown", (event) => beginDrag(event, { id: piece.id, piece, source: cell }));
+          if (!dragsSquare) cell.addEventListener("pointerdown", (event) => beginDrag(event, { id: piece.id, piece, source: cell }));
         } else if (state.brush && model.addProblem(state.owner, x, y)) {
           cell.classList.add("unavailable");
-        } else if (state.brush && model.symmetric) {
-          // Show where the second piece of the pair would land.
+        }
+        if (state.squareTool && model.restrictProblem(state.owner, x, y)) cell.classList.add("unavailable");
+        const pairs = model.symmetric && !cell.classList.contains("unavailable") && (state.squareTool || (state.brush && !piece));
+        if (pairs) {
+          // Show where the second piece of the pair, or the paired square, would be.
           const other = model.oppositeSquare(x, y);
           const otherCell = () => elements.board.children[other.y * width + other.x];
           cell.addEventListener("mouseenter", () => otherCell()?.classList.add("paired"));
@@ -317,11 +351,7 @@
         }
         if (x === 0) cell.append(Panels.element("span", "axis axis-y", String(y)));
         if (y === height - 1) cell.append(Panels.element("span", "axis axis-x", String(x)));
-        if (space?.allowed_owners) {
-          const tag = Panels.element("span", "space-restriction", space.allowed_owners.map((owner) => owner[0].toUpperCase()).join("/"));
-          tag.title = `Only ${space.allowed_owners.join(" or ")} may enter`;
-          cell.append(tag);
-        }
+        if (space?.allowed_owners) cell.append(restrictionTag(space.allowed_owners));
         cell.addEventListener("click", (event) => {
           // A drag ends in a click on some browsers; keyboard clicks have detail 0.
           if (state.suppressClick && event.detail !== 0) return;
@@ -378,6 +408,7 @@
       button.addEventListener("click", (event) => {
         if (state.suppressClick && event.detail !== 0) return;
         state.brush = active ? null : { kind, orientation: 0 };
+        state.squareTool = false;
         state.selectedId = null;
         state.message = null;
         render();
@@ -386,6 +417,11 @@
       return button;
     });
     replaceKeepingFocus(elements.palette, items);
+
+    elements.squareTool.textContent = `Restrict squares to ${state.owner}`;
+    elements.squareTool.setAttribute("aria-pressed", String(state.squareTool));
+    const squares = model.setup.spaces.filter((space) => EditorModel.reservedFor(space) === state.owner).length;
+    elements.squareCount.textContent = `${squares} on board`;
   }
 
   function renderSelection(art) {
@@ -453,19 +489,23 @@
     elements.legendPair.hidden = !model.symmetric;
     if (!model.symmetric) return;
     const unmatched = model.unmatched().length;
-    const spacesMatch = model.spacesMatch();
+    const spaces = model.spacesMatch();
     const faults = [];
     if (unmatched) faults.push(`${unmatched} piece${unmatched === 1 ? " has" : "s have"} no exact match. Only matched pieces are edited as pairs.`);
-    if (!spacesMatch) faults.push("The special spaces are not symmetric.");
+    if (!spaces.restricted) faults.push("The restricted squares are not symmetric.");
+    if (!spaces.other) faults.push("The blocked or beam-turning squares are not symmetric; change them in the setup JSON.");
     elements.symmetryStatus.textContent = faults.join(" ") || "The board is symmetric.";
     elements.symmetryStatus.className = `check-summary ${faults.length ? "warn" : "ok"}`;
     const { players, pieces } = model.setup;
-    const sources = unmatched ? players.filter((player) => pieces.some((piece) => piece.owner === player)) : [];
+    const reserving = model.reservingPlayers();
+    const sources = unmatched || !spaces.restricted
+      ? players.filter((player) => reserving.includes(player) || pieces.some((piece) => piece.owner === player))
+      : [];
     const fixes = sources.map((player) => {
       const other = players.find((name) => name !== player);
       const button = Panels.element("button", "button button-action", `Copy ${player} to ${other}`);
       button.type = "button";
-      button.title = `Replace all of ${other}'s pieces with ${player}'s, rotated 180° (can be undone)`;
+      button.title = `Replace all of ${other}'s pieces and restricted squares with ${player}'s, rotated 180° (can be undone)`;
       button.addEventListener("click", () => applyEdit(model.mirrorFrom(player)));
       return button;
     });
@@ -512,6 +552,8 @@
   // ----------------------------------------------------------------- dragging
 
   // Pointer events rather than HTML drag and drop, which does not work with touch.
+  // A drag carries a piece from the board (`id` and `piece`) or the palette (`piece`), or a
+  // restriction from the board (`restriction` with `owner`, `x`, `y`) or the palette (`owner` only).
   function beginDrag(event, item) {
     state.suppressClick = false;
     if (event.button !== 0 || !event.isPrimary || state.drag) return;
@@ -535,9 +577,12 @@
       const size = `${elements.board.getBoundingClientRect().width / model.setup.width}px`;
       elements.dragGhost.style.width = size;
       elements.dragGhost.style.height = size;
-      elements.dragGhost.replaceChildren(PieceArt.icon(drag.piece, artContext(), "ghost-icon"));
+      elements.dragGhost.replaceChildren(drag.restriction
+        ? Panels.element("div", "square-ghost", restrictionTag([drag.restriction.owner]))
+        : PieceArt.icon(drag.piece, artContext(), "ghost-icon"));
       elements.dragGhost.hidden = false;
       if (drag.id !== undefined) drag.source.classList.add("drag-source");
+      if (drag.restriction?.x !== undefined) drag.source.classList.add("square-drag-source");
       document.body.classList.add("dragging");
     }
     event.preventDefault();
@@ -546,14 +591,54 @@
     clearDropMarks(drag);
     const square = squareUnder(event);
     if (!square) return;
-    const adding = drag.id === undefined;
-    const blocked = adding
-      ? model.addProblem(drag.piece.owner, square.x, square.y)
-      : model.moveProblem(drag.id, square.x, square.y);
+    const blocked = dropProblem(drag, square);
     const squares = [square];
-    if (adding ? model.symmetric : model.partner(drag.piece)) squares.push(model.oppositeSquare(square.x, square.y));
+    if (dropPairs(drag, square)) squares.push(model.oppositeSquare(square.x, square.y));
     drag.marked = squares.map(({ x, y }) => elements.board.children[y * model.setup.width + x]);
     for (const cell of drag.marked) cell.classList.add(blocked ? "drop-bad" : "drop-ok");
+  }
+
+  /** The other piece a board piece being dragged would swap places with on `square`, if any. */
+  function swapTarget(drag, { x, y }) {
+    if (drag.id === undefined) return null;
+    const target = model.pieceAt(x, y);
+    return target && target.id !== drag.id ? target : null;
+  }
+
+  // A piece dropped on another piece, or a restricted square dropped on another restricted
+  // square, trades places with it. Palette items can only go on free squares.
+
+  /** Why `drag` cannot be dropped on `square`, or "" if it can. */
+  function dropProblem(drag, square) {
+    const { x, y } = square;
+    const { restriction } = drag;
+    if (restriction?.x !== undefined) return model.moveRestrictionProblem(restriction.x, restriction.y, x, y);
+    if (restriction) return model.restrictProblem(restriction.owner, x, y);
+    if (drag.id === undefined) return model.addProblem(drag.piece.owner, x, y);
+    const target = swapTarget(drag, square);
+    return target ? model.swapProblem(drag.id, target.id) : model.moveProblem(drag.id, x, y);
+  }
+
+  /** Whether dropping `drag` on `square` also changes the opposite square. */
+  function dropPairs(drag, square) {
+    const { restriction } = drag;
+    if (restriction?.x !== undefined) return Boolean(model.restrictionPartner(restriction.x, restriction.y));
+    if (restriction) return model.symmetric;
+    if (drag.id === undefined) return model.symmetric;
+    const target = swapTarget(drag, square);
+    return target ? model.swapPairs(drag.id, target.id) : Boolean(model.partner(drag.piece));
+  }
+
+  function drop(drag, square) {
+    const { x, y } = square;
+    const { restriction } = drag;
+    if (restriction?.x !== undefined) return model.moveRestriction(restriction.x, restriction.y, x, y);
+    // Dropping on a square that is already the side's changes nothing, unlike clicking it.
+    if (restriction) return model.liftsRestriction(restriction.owner, x, y) ? {} : model.restrict(restriction.owner, x, y);
+    const { kind, owner, orientation } = drag.piece;
+    if (drag.id === undefined) return model.add(owner, kind, x, y, orientation);
+    const target = swapTarget(drag, square);
+    return target ? model.swap(drag.id, target.id) : model.move(drag.id, x, y);
   }
 
   function clearDropMarks(drag) {
@@ -566,7 +651,7 @@
     if (!drag) return;
     state.drag = null;
     clearDropMarks(drag);
-    drag.source.classList.remove("drag-source");
+    drag.source.classList.remove("drag-source", "square-drag-source");
     document.body.classList.remove("dragging");
     elements.dragGhost.hidden = true;
   }
@@ -580,10 +665,7 @@
     window.setTimeout(() => { state.suppressClick = false; }, 0);
     const square = squareUnder(event);
     if (!square) return; // dropping outside the board never deletes
-    const { kind, owner, orientation } = drag.piece;
-    const result = drag.id === undefined
-      ? model.add(owner, kind, square.x, square.y, orientation)
-      : model.move(drag.id, square.x, square.y);
+    const result = drop(drag, square);
     if (result.id) {
       state.selectedId = result.id;
       state.brush = null;
@@ -728,6 +810,17 @@
     elements.deleteBoard.addEventListener("click", deleteBoard);
     window.addEventListener("focus", refreshBoards);
     elements.showBeams.addEventListener("change", renderOverlay);
+    elements.squareTool.addEventListener("pointerdown", (event) => {
+      beginDrag(event, { restriction: { owner: state.owner }, source: elements.squareTool });
+    });
+    elements.squareTool.addEventListener("click", (event) => {
+      if (state.suppressClick && event.detail !== 0) return;
+      state.squareTool = !state.squareTool;
+      state.brush = null;
+      state.selectedId = null;
+      state.message = null;
+      render();
+    });
     elements.turnLeft.addEventListener("click", () => turn(-1));
     elements.turnRight.addEventListener("click", () => turn(1));
     elements.remove.addEventListener("click", removeSelected);

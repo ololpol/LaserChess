@@ -83,9 +83,15 @@
 
           <section class="panel">
             <div class="panel-label">ADD A PIECE</div>
-            <div id="palette-owners" class="palette-owners" role="group" aria-label="Side to add pieces for"></div>
+            <div id="palette-owners" class="palette-owners" role="group" aria-label="Side to add pieces and squares for"></div>
             <div id="palette" class="palette"></div>
             <p class="muted">Drag a piece onto the board, or click it and then click squares.</p>
+            <div class="panel-label square-tool-label">RESTRICTED SQUARES</div>
+            <div class="square-tool-row">
+              <button id="square-tool" class="button button-action" type="button" aria-pressed="false">Restrict squares</button>
+              <span id="square-count" class="palette-count"></span>
+            </div>
+            <p class="muted">Only the chosen side's pieces may enter its restricted squares; beams pass through them. Click the button, then click squares to restrict them, or click a restricted square to open it again. You can also drag the button onto a square, and drag restricted squares to move them.</p>
           </section>
 
           <section class="panel">
