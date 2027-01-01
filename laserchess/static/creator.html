@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10130f">
+    <title>Laser Chess — Pieces and tiles</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/creator.css">
+    <script src="/pieces.js" defer></script>
+    <script src="/tiles.js" defer></script>
+    <script src="/panels.js" defer></script>
+    <script src="/creator-model.js" defer></script>
+    <script src="/creator.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Laser Chess home">
+          <span class="brand-mark" aria-hidden="true">⌁</span>
+          <span>LASER<span class="brand-light">CHESS</span></span>
+        </a>
+        <span><a class="button button-outline link-button" href="/editor">Board editor</a> <a class="button button-outline link-button" href="/">← Back to games</a></span>
+      </header>
+
+      <section class="creator-intro">
+        <div class="eyebrow">WORKSHOP</div>
+        <h1>Pieces and tiles</h1>
+        <p>Make your own, save them, then place them in the <a href="/editor">board editor</a>. Boards and games keep a copy, so changes here never affect them.</p>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <div id="creator" class="creator" hidden>
+        <nav class="creator-library panel" aria-label="Your pieces and tiles">
+          <div class="library-heading"><span class="panel-label">YOUR PIECES</span><button id="new-piece" class="button button-action" type="button">＋ New piece</button></div>
+          <div id="piece-list" class="library-list"></div>
+          <div class="library-heading"><span class="panel-label">YOUR TILES</span><button id="new-tile" class="button button-action" type="button">＋ New tile</button></div>
+          <div id="tile-list" class="library-list"></div>
+        </nav>
+
+        <form id="creator-form" class="creator-form" autocomplete="off">
+          <section class="panel">
+            <div class="form-top">
+              <h2 id="form-title">New piece</h2>
+              <label class="inline-field">Start from <select id="start-from" class="tool-select"></select></label>
+            </div>
+            <div class="basics">
+              <label class="field"><span class="panel-label">NAME</span><input id="part-name" type="text" maxlength="60" required></label>
+              <label class="field symbol-field"><span class="panel-label">SYMBOL</span><input id="part-symbol" type="text" maxlength="2" placeholder="auto"></label>
+              <label id="color-field" class="field color-field"><span class="panel-label">COLOUR</span><input id="part-color" type="color"></label>
+              <label class="field description-field"><span class="panel-label">DESCRIPTION (OPTIONAL)</span><input id="part-description" type="text" maxlength="500"></label>
+            </div>
+            <p id="name-preview" class="muted"></p>
+          </section>
+          <div id="form-body" class="form-body"></div>
+          <section class="save-bar panel">
+            <p id="form-error" class="dialog-error" role="alert" hidden></p>
+            <span id="form-status" class="muted" role="status"></span>
+            <button id="delete" class="button button-outline danger-text" type="button" hidden>Delete</button>
+            <button id="save" class="button button-primary" type="submit">Save</button>
+          </section>
+        </form>
+
+        <aside class="panel creator-preview" aria-label="Preview">
+          <div class="panel-label">PREVIEW</div>
+          <div id="preview"></div>
+        </aside>
+      </div>
+
+      <footer class="footer"><span>LASER CHESS</span><span>Powered by your local game server</span></footer>
+    </main>
+  </body>
+</html>

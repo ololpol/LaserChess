@@ -1,0 +1,37 @@
+{
+  "description": "A mobile laser with a shielded front. It moves in straight lines and fires only when it moves or turns itself.",
+  "definition": {
+    "moves": [
+      [
+        0,
+        -1
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        -1,
+        0
+      ]
+    ],
+    "rotate": true,
+    "destroy_on_hit": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "fire": true,
+    "fire_directions": [
+      0
+    ],
+    "fire_when": "acting",
+    "symbol": "L"
+  },
+  "royal": false
+}

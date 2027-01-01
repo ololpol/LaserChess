@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/styles.css">
     <script src="/account.js" defer></script>
     <script src="/pieces.js" defer></script>
+    <script src="/tiles.js" defer></script>
     <script src="/panels.js" defer></script>
     <script src="/setup-form.js" defer></script>
     <script src="/game-list.js" defer></script>
@@ -42,6 +43,7 @@
         </button>
         <a id="all-games" class="button button-outline link-button" href="/" hidden>All games</a>
         <a class="button button-outline link-button" href="/editor">Board editor</a>
+        <a class="button button-outline link-button" href="/creator">Pieces &amp; tiles</a>
         <a class="button button-outline link-button" href="/engine-builder">Engines</a>
         <a class="button button-outline link-button" href="/leaderboard">Leaderboard</a>
         <a class="button button-outline link-button" href="/tournaments">Tournaments</a>
@@ -134,6 +136,7 @@
             </div>
           </div>
           <div id="piece-guide" class="piece-guide" aria-label="Piece types"></div>
+          <div id="tile-guide" class="tile-guide" aria-label="Tiles on this board" hidden></div>
           <div class="board-footer">
             <span><i class="legend-mirror"></i> Mirror</span>
             <span><i class="legend-split"></i> Splits the beam</span>
@@ -209,6 +212,7 @@
             <div class="detail-row"><span>Game ID</span><button id="copy-id" class="copy-id" type="button" title="Copy game ID">Copy</button></div>
             <code id="game-id-display">—</code>
             <div class="detail-row"><span>Board size</span><strong id="board-size">—</strong></div>
+            <div id="material-rule" class="detail-row" hidden><span>Insufficient material draw</span><strong>Off</strong></div>
             <div class="detail-row"><span>Auto-refresh</span><strong>Every 5 sec</strong></div>
           </section>
         </aside>

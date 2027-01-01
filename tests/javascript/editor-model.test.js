@@ -5,9 +5,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadPageScripts, plain, PIECE_TYPES } = require("./load-page-scripts");
 
-const { EditorModel } = loadPageScripts(["pieces.js", "editor-model.js"], ["PieceArt", "EditorModel"]);
+const { EditorModel } = loadPageScripts(["pieces.js", "tiles.js", "creator-model.js", "editor-model.js"], ["PieceArt", "EditorModel"]);
 
-/** A 5x5 red/blue board. `pieces` are [owner, kind, x, y] or [owner, kind, x, y, orientation]; ids are p0, p1, ... */
+/** A 5x5 red/blue board. Restricted tiles are written the old way, with just their owner, which loading converts. `pieces` are [owner, kind, x, y] or [owner, kind, x, y, orientation]; ids are p0, p1, ... */
 function board(pieces = [], spaces = [], { width = 5, height = 5 } = {}) {
   return {
     width,
@@ -16,11 +16,11 @@ function board(pieces = [], spaces = [], { width = 5, height = 5 } = {}) {
     piece_types: PIECE_TYPES,
     royal_piece_types: ["king"],
     pieces: pieces.map(([owner, kind, x, y, orientation = 0], index) => ({ id: `p${index}`, owner, kind, x, y, orientation })),
-    spaces,
+    spaces: spaces.map(({ tile, ...space }) => space),
   };
 }
 
-const only = (owner, x, y, extra = {}) => ({ x, y, allowed_owners: [owner], ...extra });
+const only = (owner, x, y, extra = {}) => ({ x, y, allowed_owners: [owner], tile: "restricted", ...extra });
 
 function editor(setup, { symmetric = false } = {}) {
   const model = EditorModel.create();
@@ -39,77 +39,77 @@ const sameSpaces = (actual, expected) => assert.deepEqual(bySquare(plain(actual)
 
 test("restricting a square toggles it", () => {
   const model = editor(board());
-  assert.deepEqual(plain(model.restrict("red", 1, 1)), { changed: true });
+  assert.deepEqual(plain(model.placeTile("restricted", "red", 1, 1)), { changed: true, note: "" });
   assert.deepEqual(spaces(model), [only("red", 1, 1)]);
-  model.restrict("red", 1, 1);
+  model.placeTile("restricted", "red", 1, 1);
   assert.deepEqual(spaces(model), []);
 });
 
 test("restricting for another side switches the owner", () => {
   const model = editor(board([], [only("blue", 1, 1)]));
-  model.restrict("red", 1, 1);
+  model.placeTile("restricted", "red", 1, 1);
   assert.deepEqual(spaces(model), [only("red", 1, 1)]);
 });
 
 test("other space properties are kept", () => {
   const routed = { x: 1, y: 1, ray_map: [1, null, null, null] };
   const model = editor(board([], [routed]));
-  model.restrict("red", 1, 1);
-  assert.deepEqual(spaces(model), [{ ...routed, allowed_owners: ["red"] }]);
-  model.restrict("red", 1, 1);
+  model.placeTile("restricted", "red", 1, 1);
+  assert.deepEqual(spaces(model), [{ ...routed, allowed_owners: ["red"], tile: "restricted" }]);
+  model.placeTile("restricted", "red", 1, 1);
   assert.deepEqual(spaces(model), [routed]);
 });
 
 test("cannot restrict under the other side's piece or a blocked square", () => {
   const blocked = { x: 0, y: 0, blocks_movement: true };
   const model = editor(board([["blue", "king", 1, 1], ["red", "king", 3, 3]], [blocked]));
-  assert.match(model.restrict("red", 1, 1).error, /blue king on \(1, 1\)/);
-  assert.ok(model.restrictProblem("red", 1, 1));
-  assert.deepEqual(plain(model.restrict("red", 3, 3)), { changed: true });
-  assert.match(model.restrict("red", 0, 0).error, /blocked/);
+  assert.match(model.placeTile("restricted", "red", 1, 1).error, /blue king on \(1, 1\)/);
+  assert.ok(model.tileProblem("restricted", "red", 1, 1));
+  assert.deepEqual(plain(model.placeTile("restricted", "red", 3, 3)), { changed: true, note: "" });
+  assert.match(model.placeTile("restricted", "red", 0, 0).error, /blocked/);
   assert.deepEqual(spaces(model), [blocked, only("red", 3, 3)]);
 });
 
 test("pieces cannot be added or moved onto the other side's square", () => {
   const model = editor(board([["blue", "king", 0, 0]]));
-  model.restrict("red", 1, 1);
+  model.placeTile("restricted", "red", 1, 1);
   assert.match(model.add("blue", "mirror", 1, 1).error, /Only red/);
   assert.match(model.move("p0", 1, 1).error, /Only red/);
 });
 
 test("a symmetric change is one undo step", () => {
   const model = editor(board(), { symmetric: true });
-  model.restrict("red", 1, 1);
+  model.placeTile("restricted", "red", 1, 1);
   model.undo();
   assert.deepEqual(spaces(model), []);
 });
 
 test("symmetric editing restricts the opposite square for the opponent", () => {
   const model = editor(board(), { symmetric: true });
-  model.restrict("red", 1, 4);
+  model.placeTile("restricted", "red", 1, 4);
   assert.deepEqual(spaces(model), [only("red", 1, 4), only("blue", 3, 0)]);
-  assert.deepEqual(plain(model.spacesMatch()), { restricted: true, other: true });
-  model.restrict("red", 1, 4);
+  assert.deepEqual(plain(model.spacesMatch()), { restricted: true, tiles: true, other: true });
+  model.placeTile("restricted", "red", 1, 4);
   assert.deepEqual(spaces(model), []);
 });
 
 test("symmetric editing checks the opposite square", () => {
   const model = editor(board([["red", "king", 3, 0]]), { symmetric: true });
-  assert.match(model.restrict("red", 1, 4).error, /opposite square/);
-  assert.match(model.restrict("red", 2, 2).error, /centre/);
+  assert.match(model.placeTile("restricted", "red", 1, 4).error, /opposite square/);
+  assert.match(model.placeTile("restricted", "red", 2, 2).error, /centre/);
   assert.deepEqual(spaces(model), []);
 });
 
 test("lifting an unpaired square says so", () => {
   const model = editor(board([], [only("red", 1, 4)]), { symmetric: true });
-  assert.match(model.restrict("red", 1, 4).note, /Only that square changed/);
+  assert.match(model.placeTile("restricted", "red", 1, 4).note, /Only that square changed/);
   assert.deepEqual(spaces(model), []);
 });
 
 // ---------------------------------------------------- moving restrictions
 
 test("moving a restricted square", () => {
-  const routed = { x: 0, y: 0, ray_map: [1, null, null, null], allowed_owners: ["red"] };
+  const routed = { x: 0, y: 0, ray_map: [1, null, null, null], allowed_owners: ["red"], tile: "restricted" };
   const model = editor(board([["red", "king", 1, 1]], [routed]));
   assert.deepEqual(plain(model.moveRestriction(0, 0, 1, 1)), { changed: true, note: "" });
   // Only the restriction moves: the beam route stays, and so does the piece.
@@ -128,7 +128,7 @@ test("moving a restricted square checks the target", () => {
   assert.match(model.moveRestriction(0, 0, 1, 1).error, /blue king on \(1, 1\)/);
   assert.match(model.moveRestriction(0, 0, 2, 2).error, /blocked/);
   assert.match(model.moveRestrictionProblem(0, 0, 5, 0), /off the board/);
-  assert.match(model.moveRestrictionProblem(3, 3, 3, 2), /not restricted/);
+  assert.match(model.moveRestrictionProblem(3, 3, 3, 2), /not a tile/);
   assert.equal(model.setup.spaces.length, 3);
 });
 
@@ -232,9 +232,9 @@ test("a symmetric swap without partners says so", () => {
 
 // --------------------------------------------------------------- symmetry
 
-test("the symmetry check reports restricted squares separately", () => {
+test("the symmetry check reports tiles apart from other special squares", () => {
   const model = editor(board([], [only("red", 1, 4), { x: 0, y: 0, blocks_movement: true }]), { symmetric: true });
-  assert.deepEqual(plain(model.spacesMatch()), { restricted: false, other: false });
+  assert.deepEqual(plain(model.spacesMatch()), { restricted: false, tiles: false, other: false });
 });
 
 test("copying replaces the opponent's restricted squares", () => {
@@ -245,7 +245,7 @@ test("copying replaces the opponent's restricted squares", () => {
   );
   assert.deepEqual(plain(model.mirrorFrom("red")), { changed: true });
   sameSpaces(model.setup.spaces, [only("red", 1, 4), only("red", 0, 3), only("blue", 3, 0), only("blue", 4, 1), blocked]);
-  assert.deepEqual(plain(model.spacesMatch()), { restricted: true, other: true });
+  assert.deepEqual(plain(model.spacesMatch()), { restricted: true, tiles: true, other: true });
   assert.equal(model.unmatched().length, 0);
   assert.ok(plain(model.setup.pieces).some((piece) => JSON.stringify(piece)
     === JSON.stringify({ id: "blue-king", kind: "king", owner: "blue", x: 2, y: 0, orientation: 2 })));
@@ -254,7 +254,7 @@ test("copying replaces the opponent's restricted squares", () => {
 test("copying works when only the squares differ", () => {
   const model = editor(board([["red", "king", 2, 4], ["blue", "king", 2, 0]], [only("blue", 0, 0)]), { symmetric: true });
   assert.equal(model.unmatched().length, 0);
-  assert.deepEqual(plain(model.spacesMatch()), { restricted: false, other: true });
+  assert.deepEqual(plain(model.spacesMatch()), { restricted: false, tiles: false, other: true });
   assert.deepEqual(plain(model.reservingPlayers()), ["blue"]);
   model.mirrorFrom("red");
   assert.deepEqual(spaces(model), []);
@@ -292,7 +292,7 @@ test("copying a symmetric board with restricted squares changes nothing", () => 
   for (const from of ["red", "blue"]) {
     const model = editor(setup, { symmetric: true });
     const before = JSON.stringify(model.setup);
-    assert.deepEqual(plain(model.spacesMatch()), { restricted: true, other: true });
+    assert.deepEqual(plain(model.spacesMatch()), { restricted: true, tiles: true, other: true });
     model.mirrorFrom(from);
     assert.equal(JSON.stringify(model.setup), before, `copying ${from}`);
   }

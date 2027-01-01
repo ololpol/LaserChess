@@ -1,0 +1,38 @@
+{
+  "description": "Makes everything into prisms",
+  "definition": {
+    "one_player": false,
+    "functions": [
+      {
+        "on": "enter",
+        "if": {
+          "kinds": [
+            "mirror"
+          ]
+        },
+        "do": [
+          {
+            "effect": "transform",
+            "into": "prism"
+          }
+        ]
+      },
+      {
+        "on": "enter",
+        "if": {
+          "kinds": [
+            "splitter"
+          ]
+        },
+        "do": [
+          {
+            "effect": "transform",
+            "into": "mirror"
+          }
+        ]
+      }
+    ],
+    "symbol": "\u2692",
+    "color": "#00b815"
+  }
+}

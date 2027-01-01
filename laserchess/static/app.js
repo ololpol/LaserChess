@@ -15,6 +15,7 @@ const elements = {
   boardOverlay: document.querySelector("#board-overlay"),
   boardTitle: document.querySelector("#board-title"),
   pieceGuide: document.querySelector("#piece-guide"),
+  tileGuide: document.querySelector("#tile-guide"),
   turnChip: document.querySelector("#turn-chip"),
   undo: document.querySelector("#undo"),
   hintTools: document.querySelector("#hint-tools"),
@@ -56,6 +57,7 @@ const elements = {
   history: document.querySelector("#history"),
   gameIdDisplay: document.querySelector("#game-id-display"),
   copyId: document.querySelector("#copy-id"),
+  materialRule: document.querySelector("#material-rule"),
   boardSize: document.querySelector("#board-size"),
   playersList: document.querySelector("#players-list"),
   changePlayers: document.querySelector("#change-players"),
@@ -448,8 +450,14 @@ function renderBoard() {
       const restrictionText = space?.allowed_owners
         ? `; only ${space.allowed_owners.join(" or ")} may enter`
         : "";
+      const tile = space?.tile && state.game.tile_types[space.tile];
+      const tileText = tile ? `; ${Panels.kindName(space.tile)} tile. ${Tiles.describe(tile, state.game.players, space.allowed_owners?.[0]).join(" ")}` : "";
       const pieceText = piece ? `, ${Panels.pieceName(piece)}. ${describeBeams(piece)}` : "";
-      cell.setAttribute("aria-label", `Square ${x}, ${y}${pieceText}${restrictionText}`);
+      cell.setAttribute("aria-label", `Square ${x}, ${y}${pieceText}${restrictionText}${tileText}`);
+      if (tile) {
+        Tiles.paint(cell, space.tile, tile);
+        cell.title = [`${Panels.kindName(space.tile)} tile`, ...Tiles.describe(tile, state.game.players, space.allowed_owners?.[0])].join("\n");
+      }
       if (space) cell.classList.add("special");
       if (space?.blocks_movement) cell.classList.add("blocked");
       if (space?.allowed_owners) cell.classList.add("restricted");
@@ -505,6 +513,15 @@ function renderPieceGuide() {
     return Panels.element("span", "guide-piece", PieceArt.icon(sample, state.game, "guide-icon"), Panels.kindName(kind));
   });
   elements.pieceGuide.replaceChildren(...items);
+  // Only the tiles that are on the board.
+  const used = Object.entries(state.game.tile_types ?? {}).filter(([name]) => state.game.spaces.some((space) => space.tile === name));
+  elements.tileGuide.hidden = !used.length;
+  elements.tileGuide.replaceChildren(...used.map(([name, tile]) => Panels.element(
+    "div",
+    "tile-rule",
+    Tiles.icon(name, tile),
+    Panels.element("div", "", Panels.element("strong", "", Panels.kindName(name)), ...Tiles.describe(tile, players).map((line) => Panels.element("p", "", line))),
+  )));
 }
 
 // ---------------------------------------------------------------- side panels
@@ -537,7 +554,9 @@ function renderSelection() {
   // Only a laser has a single direction it faces; for other pieces the glyph shows it.
   elements.selectedOrientation.hidden = !type?.fire;
   if (type?.fire) {
-    elements.selectedOrientation.textContent = `${arrows[selected.orientation]} fires ${PieceArt.SIDES[selected.orientation]}`;
+    const shots = PieceArt.fireDirections(type, selected.orientation);
+    elements.selectedOrientation.textContent = `${shots.map((shot) => arrows[shot]).join("")} fires ${shots.map((shot) => PieceArt.SIDES[shot]).join(" + ")}`
+      + (type.fire_when === "acting" ? " when it acts" : "");
   }
   elements.selectionHint.hidden = Boolean(selected);
   elements.selectedActionHint.hidden = !type?.swap;
@@ -571,7 +590,8 @@ function renderTurn() {
       repetition: "Drawn: the position occurred three times",
       "move-limit": `Drawn: ${game.draw_after_quiet_moves} moves without a piece destroyed`,
       "mutual-destruction": "Drawn: both kings destroyed",
-      "insufficient-material": "Drawn: insufficient material, no lasers are left",
+      "insufficient-material": "Drawn: insufficient material, nothing can be destroyed any more",
+      "tile-win": `${game.winner} won on a tile`,
       "engine-error": `Engine error: ${game.current_player} lost`,
     }[game.end_reason] || "Game complete";
     [message, badge] = [outcome ? `${why}, recorded on the leaderboard` : why, "GAME OVER"];
@@ -704,8 +724,9 @@ function renderLastAction() {
   }
   elements.lastAction.textContent = `${last.player}: ${Panels.actionText(last)}`;
   const details = [last.engine ? `Played by the ${last.engine} engine` : "Played by a human"];
+  details.push(...(last.tiles ?? []).map(Tiles.eventText));
   if (last.destroyed.length) details.push(`destroyed ${last.destroyed.map(Panels.pieceName).join(", ")}`);
-  else details.push("nothing destroyed");
+  else if (!last.tiles?.some((event) => event.effect === "destroy")) details.push("nothing destroyed");
   elements.actionDetail.textContent = details.join(" · ");
 }
 
@@ -716,6 +737,7 @@ function render() {
   elements.layout.hidden = false;
   elements.boardTitle.textContent = `${game.width} × ${game.height} board`;
   elements.gameIdDisplay.textContent = game.id;
+  elements.materialRule.hidden = game.insufficient_material_draw !== false;
   elements.boardSize.textContent = `${game.width} × ${game.height}`;
   renderBoard();
   renderOverlay();

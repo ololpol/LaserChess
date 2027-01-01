@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterator
 from uuid import uuid4
+
+from .errors import GameError
+from .tiles import Effect, TileType, board_visits, can_be_decided, parse_symbol, parse_tile_types, restricted_tile
 
 
 RayOutput = int | tuple[int, ...] | None
-
-
-class GameError(ValueError):
-    """Raised when a setup or action is invalid."""
+#: A piece and what it was before an action: x, y, orientation, kind and owner.
+Snapshot = tuple["Piece", int, int, int, str, str]
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,11 @@ class PieceType:
     can_swap: bool
     ray_map: tuple[RayOutput, ...] | None
     destroy_on_hit: bool | tuple[bool, bool, bool, bool]
+    #: Where a firing piece shoots, relative to the way it faces.
+    fire_directions: tuple[int, ...] = (0,)
+    #: "always": after each of its owner's actions; "acting": only when it moved, turned or swapped itself.
+    fire_when: str = "always"
+    symbol: str = ""  # drawn on the piece
 
 
 def _symmetry(kind: PieceType) -> int:
@@ -106,6 +112,7 @@ def _hit_values(value: Any, label: str) -> bool | tuple[bool, bool, bool, bool]:
 
 DIRECTIONS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 
+FIRE_WHEN = ("always", "acting")
 REPETITION_LIMIT = 3  # a position that occurs this many times draws the game
 # A firing piece's default destroy_on_hit: a beam hitting its front, the face it fires from, is
 # absorbed. The entries are indexed by the beam's travel direction, and one hitting the front of
@@ -129,7 +136,12 @@ class Game:
     player to move, occurs for the third time, after
     ``draw_after_quiet_moves`` actions in a row (setup key, default 30, counting
     every player's actions) that destroy no piece, or as soon as an action
-    destroys the last firing piece on the board ("insufficient-material").
+    destroys the last firing piece on the board ("insufficient-material"), unless
+    a tile on the board can still win, destroy a piece or make one that fires.
+    The setup key ``insufficient_material_draw: false`` turns that last rule off.
+
+    Squares can have a type from ``tile_types`` (see :mod:`laserchess.tiles`),
+    whose functions change the game when a piece moves onto or off them.
     """
 
     def __init__(self, setup: dict[str, Any]):
@@ -171,6 +183,17 @@ class Game:
                     raise GameError(f"piece_types.{name}.{flag} must be a boolean.")
             ray_map = definition.get("ray_map")
             can_fire = definition.get("fire", False) is True
+            fire_directions = definition.get("fire_directions", [0])
+            if (
+                not isinstance(fire_directions, list)
+                or not fire_directions
+                or any(type(item) is not int or item not in range(4) for item in fire_directions)
+                or len(set(fire_directions)) != len(fire_directions)
+            ):
+                raise GameError(f"piece_types.{name}.fire_directions must list different directions from 0 to 3.")
+            fire_when = definition.get("fire_when", "always")
+            if fire_when not in FIRE_WHEN:
+                raise GameError(f"piece_types.{name}.fire_when must be one of: {', '.join(FIRE_WHEN)}.")
             self.piece_types[name] = PieceType(
                 name=name,
                 moves=tuple((move[0], move[1]) for move in moves),
@@ -182,7 +205,14 @@ class Game:
                     definition.get("destroy_on_hit", FIRING_PIECE_DESTROY_ON_HIT if can_fire else True),
                     f"piece_types.{name}.destroy_on_hit",
                 ),
+                fire_directions=tuple(sorted(fire_directions)),
+                fire_when=fire_when,
+                symbol=parse_symbol(definition.get("symbol", ""), f"piece_types.{name}"),
             )
+
+        self.tile_types: dict[str, TileType] = parse_tile_types(
+            setup.get("tile_types", {}), self.piece_types, len(self.players)
+        )
 
         self.spaces: dict[tuple[int, int], dict[str, Any]] = {}
         configured_spaces = setup.get("spaces", [])
@@ -206,12 +236,31 @@ class Game:
                 or len(set(allowed_owners)) != len(allowed_owners)
             ):
                 raise GameError(f"Space at ({x}, {y}) allowed_owners must list unique configured players.")
+            tile = space.get("tile")
+            if tile is not None:
+                if not isinstance(tile, str) or tile not in self.tile_types:
+                    raise GameError(f"Space at ({x}, {y}) has an unknown tile type: {tile!r}.")
+                if self.tile_types[tile].one_player and (allowed_owners is None or len(allowed_owners) != 1):
+                    raise GameError(f"The {tile} tile at ({x}, {y}) needs one player in allowed_owners.")
+                if not self.tile_types[tile].one_player and allowed_owners is not None:
+                    raise GameError(f"The {tile} tile at ({x}, {y}) is open to everyone, so cannot have allowed_owners.")
+            if tile is None and allowed_owners is not None and len(allowed_owners) == 1:
+                restricted = restricted_tile(self.tile_types)
+                if restricted is not None:
+                    tile = restricted.name
+                    self.tile_types[tile] = restricted
             self.spaces[x, y] = {
                 "blocks_movement": space.get("blocks_movement", False) is True,
                 "ray_map": _space_ray_values(ray_map, f"space at ({x}, {y}).ray_map") if ray_map is not None else None,
                 "destroy_on_hit": space.get("destroy_on_hit", False) is True,
                 "allowed_owners": tuple(allowed_owners) if allowed_owners is not None else None,
+                "tile": tile,
             }
+        #: The squares of each tile type in reading order, which is how "next_tile" goes round them.
+        self._tile_squares: dict[str, list[tuple[int, int]]] = {}
+        for (x, y), space in sorted(self.spaces.items(), key=lambda entry: (entry[0][1], entry[0][0])):
+            if space["tile"] is not None:
+                self._tile_squares.setdefault(space["tile"], []).append((x, y))
 
         self.royal_piece_types = setup.get("royal_piece_types", [])
         if not isinstance(self.royal_piece_types, list) or any(
@@ -222,6 +271,10 @@ class Game:
         self.draw_after_quiet_moves = self._positive_int(
             setup.get("draw_after_quiet_moves", DEFAULT_QUIET_LIMIT), "draw_after_quiet_moves"
         )
+
+        self.insufficient_material_draw = setup.get("insufficient_material_draw", True)
+        if type(self.insufficient_material_draw) is not bool:
+            raise GameError("insufficient_material_draw must be a boolean.")
 
         pieces = setup.get("pieces", [])
         if not isinstance(pieces, list):
@@ -257,16 +310,38 @@ class Game:
         self.winner: str | None = None
         self.game_over = False
         #: Why the game ended: None while it is running, otherwise "royal-captured",
-        #: "mutual-destruction", "repetition", "move-limit" or "engine-error".
+        #: "mutual-destruction", "repetition", "move-limit", "insufficient-material",
+        #: "tile-win" or "engine-error".
         self.end_reason: str | None = None
         self.quiet_moves = 0  # actions since a piece was last destroyed
         self.last_action: dict[str, Any] | None = None
         self._check_victory()
         # A hash of the pieces, updated as they change rather than rebuilt for every action.
         self._symmetry = {name: _symmetry(kind) for name, kind in self.piece_types.items()}
+        functions = [
+            function for name in self._tile_squares for function in self.tile_types[name].functions
+        ]
+        self._tiles_act = bool(functions)
+        effects = [effect for function in functions for effect in function.effects]
+        if any(function.orientations is not None for function in functions) or any(
+            effect.relative_to == "piece" or effect.kind == "transform" for effect in effects
+        ):
+            # Which way a piece faces matters to a tile, even if every beam treats it the same.
+            self._symmetry = dict.fromkeys(self.piece_types, 4)
+        self._visits = board_visits(
+            (self.tile_types[name], x, y, self.players.index(self.spaces[x, y]["allowed_owners"][0])
+             if self.tile_types[name].one_player else None)
+            for name, squares in self._tile_squares.items()
+            for x, y in squares
+            if not self.spaces[x, y]["blocks_movement"]
+        )
+        self._firing_kinds = frozenset(name for name, kind in self.piece_types.items() if kind.can_fire)
+        # A board that never had the material to decide a game is not drawn for lacking it.
+        self._draws_without_material = self.insufficient_material_draw and self._has_material()
+        self._some_fire_when_acting = any(kind.fire_when == "acting" for kind in self.piece_types.values())
         self._hash = 0
         for piece in self.pieces.values():
-            self._hash ^= self._piece_hash(piece, piece.x, piece.y, piece.orientation)
+            self._hash ^= self._piece_hash(piece.kind, piece.owner, piece.x, piece.y, piece.orientation)
         #: How often each position has occurred since the last capture, for the repetition rule.
         self._occurrences: dict[tuple[str, int], int] = {self.state_key(): 1}
         self.repetitions = 1  # how many times the current one has, including now
@@ -322,7 +397,7 @@ class Game:
             if kind.can_rotate:
                 for direction, offset in (("cw", 1), ("ccw", -1)):
                     orientation = (piece.orientation + offset) % 4
-                    if not kind.can_fire or self._ray_starts_on_board(piece, orientation):
+                    if not kind.can_fire or self._fires_into_board(piece, orientation):
                         actions.append({"type": "rotate", "piece_id": piece.id, "direction": direction})
             if kind.can_swap:
                 for dy in (-1, 0, 1):
@@ -339,9 +414,13 @@ class Game:
                         actions.append({"type": "swap", "piece_id": piece.id, "target_id": target.id})
         return actions
 
-    def _ray_starts_on_board(self, piece: Piece, direction: int) -> bool:
-        dx, dy = DIRECTIONS[direction]
-        return 0 <= piece.x + dx < self.width and 0 <= piece.y + dy < self.height
+    def _fires_into_board(self, piece: Piece, orientation: int) -> bool:
+        """Whether any of a firing piece's beams would start on the board if it faced this way."""
+        for direction in self.piece_types[piece.kind].fire_directions:
+            dx, dy = DIRECTIONS[(direction + orientation) % 4]
+            if 0 <= piece.x + dx < self.width and 0 <= piece.y + dy < self.height:
+                return True
+        return False
 
     def apply_action(self, action: dict[str, Any]) -> dict[str, Any]:
         """Validate and apply one action, returning its resolution and the new state.
@@ -365,7 +444,7 @@ class Game:
         """Revert the most recent :meth:`make_move`."""
         if not self._undo:
             raise GameError("There is no move to undo.")
-        moved, destroyed, order, position_hash, occurrences, prior = self._undo.pop()
+        changed, destroyed, order, position_hash, occurrences, prior = self._undo.pop()
         if not destroyed:  # otherwise the earlier counts were set aside whole
             key = self.state_key()
             if occurrences[key] == 1:
@@ -374,14 +453,15 @@ class Game:
                 occurrences[key] -= 1
         self._hash, self._occurrences = position_hash, occurrences
         board = self._board
-        for piece in destroyed:
-            board[piece.x, piece.y] = piece
-        for piece, _, _, _ in moved:
+        # First clear the squares pieces were moved to: another piece may have stood there before.
+        for piece, *_ in changed:
             if board.get((piece.x, piece.y)) is piece:
                 del board[piece.x, piece.y]
-        for piece, x, y, orientation in moved:
-            piece.x, piece.y, piece.orientation = x, y, orientation
+        for piece, x, y, orientation, kind, owner in changed:
+            piece.x, piece.y, piece.orientation, piece.kind, piece.owner = x, y, orientation, kind, owner
             board[x, y] = piece
+        for piece in destroyed:
+            board[piece.x, piece.y] = piece
         if destroyed:
             lookup = {**self.pieces, **{piece.id: piece for piece in destroyed}}
             self.pieces = {piece_id: lookup[piece_id] for piece_id in order}
@@ -410,7 +490,7 @@ class Game:
                 raise GameError("That destination is not a configured move for this piece.")
             if (x, y) in board or not self._can_enter(piece, x, y):
                 raise GameError("Destination is occupied or blocked.")
-            moved = [(piece, piece.x, piece.y, piece.orientation)]
+            moved = [(piece, piece.x, piece.y, piece.orientation, piece.kind, piece.owner)]
             del board[piece.x, piece.y]
             piece.x, piece.y = x, y
             board[x, y] = piece
@@ -420,9 +500,9 @@ class Game:
             if not kind.can_rotate or direction not in ("cw", "ccw"):
                 raise GameError("This piece cannot rotate in that direction.")
             orientation = (piece.orientation + (1 if direction == "cw" else -1)) % 4
-            if kind.can_fire and not self._ray_starts_on_board(piece, orientation):
+            if kind.can_fire and not self._fires_into_board(piece, orientation):
                 raise GameError("A laser cannot be rotated to face outside the board.")
-            moved = [(piece, piece.x, piece.y, piece.orientation)]
+            moved = [(piece, piece.x, piece.y, piece.orientation, piece.kind, piece.owner)]
             piece.orientation = orientation
             resolution.update(piece_id=piece.id, orientation=piece.orientation)
         else:
@@ -437,7 +517,7 @@ class Game:
                 raise GameError("A switch can swap only with an adjacent non-switch piece.")
             if not self._can_enter(piece, target.x, target.y) or not self._can_enter(target, piece.x, piece.y):
                 raise GameError("One of the pieces cannot enter the other's space.")
-            moved = [(piece, piece.x, piece.y, piece.orientation), (target, target.x, target.y, target.orientation)]
+            moved = [self._snapshot(piece), self._snapshot(target)]
             piece.x, target.x = target.x, piece.x
             piece.y, target.y = target.y, piece.y
             board[piece.x, piece.y] = piece
@@ -448,23 +528,34 @@ class Game:
             # What the moved pieces looked like beforehand, so clients can show the change.
             resolution["before"] = [
                 {**item.as_dict(), "x": old_x, "y": old_y, "orientation": old_orientation}
-                for item, old_x, old_y, old_orientation in moved
+                for item, old_x, old_y, old_orientation, _, _ in moved
             ]
         prior = (self.current_player, self.turn, self.winner, self.game_over, self.end_reason,
                  self.quiet_moves, self.repetitions, self.last_action)
         order = tuple(self.pieces)
         position_hash, occurrences = self._hash, self._occurrences
-        for item, old_x, old_y, old_orientation in moved:
-            self._hash ^= self._piece_hash(item, old_x, old_y, old_orientation)
-            self._hash ^= self._piece_hash(item, item.x, item.y, item.orientation)
         resolution["player"] = self.current_player
+        changed, destroyed, extra_turn, won_by = moved, [], False, None
+        if self._tiles_act and action_type != "rotate":
+            changed, destroyed, extra_turn, won_by, events = self._run_tiles(moved, detailed)
+            if detailed and events:
+                resolution["tiles"] = events
+        for item, old_x, old_y, old_orientation, old_kind, old_owner in changed:
+            self._hash ^= (
+                self._piece_hash(old_kind, old_owner, old_x, old_y, old_orientation)
+                ^ self._piece_hash(item.kind, item.owner, item.x, item.y, item.orientation)
+            )
         lasers = [
             candidate
             for candidate in self.pieces.values()
             if candidate.owner == self.current_player and self.piece_types[candidate.kind].can_fire
         ]
+        if won_by is not None:
+            lasers = []
+        elif self._some_fire_when_acting:
+            acted = [snapshot[0].id for snapshot in moved]
+            lasers = [item for item in lasers if self.piece_types[item.kind].fire_when == "always" or item.id in acted]
         results: list[dict[str, Any]] = []
-        destroyed: list[Piece] = []
         for laser in lasers:
             if laser.id not in self.pieces:
                 continue
@@ -474,21 +565,158 @@ class Game:
         resolution["lasers"] = results
         if destroyed:
             for item in destroyed:
-                self._hash ^= self._piece_hash(item, item.x, item.y, item.orientation)
+                self._hash ^= self._piece_hash(item.kind, item.owner, item.x, item.y, item.orientation)
             self._occurrences = {}  # a lost piece never returns, so no earlier position can either
         self.turn += 1
         self.quiet_moves = 0 if destroyed else self.quiet_moves + 1
-        self._check_victory()
-        if not self.game_over:
+        if won_by is not None:
+            self.winner, self.game_over, self.end_reason = won_by, True, "tile-win"
+        else:
+            self._check_victory()
+        if not self.game_over and not extra_turn:
             index = self.players.index(self.current_player)
             self.current_player = self.players[(index + 1) % len(self.players)]
         key = self.state_key()
         self.repetitions = self._occurrences[key] = self._occurrences.get(key, 0) + 1
-        self._undo.append((moved, destroyed, order, position_hash, occurrences, prior))
+        self._undo.append((changed, destroyed, order, position_hash, occurrences, prior))
         if not self.game_over:
-            self._check_draw(lost_laser=any(self.piece_types[item.kind].can_fire for item in destroyed))
+            self._check_draw(
+                material_changed=bool(destroyed)
+                or changed is not moved
+                and any(item.kind != kind or item.owner != owner for item, _, _, _, kind, owner in changed)
+            )
         self.last_action = resolution
         return resolution
+
+    @staticmethod
+    def _snapshot(piece: Piece) -> Snapshot:
+        return piece, piece.x, piece.y, piece.orientation, piece.kind, piece.owner
+
+    def _run_tiles(
+        self, moved: list[Snapshot], detailed: bool
+    ) -> tuple[list[Snapshot], list[Piece], bool, str | None, list[dict[str, Any]]]:
+        """Run the functions of the tiles that the ``moved`` pieces left and entered.
+
+        Returns the pieces changed so far with what they were before the action
+        (including ``moved``), the pieces destroyed, whether the player moves
+        again, who has won, and, if ``detailed``, what each effect did.
+
+        Only the player's own move, or swap, sets tiles off. A piece that a tile
+        moves does not set off the tile it lands on, so functions always end.
+        """
+        changed = {snapshot[0].id: snapshot for snapshot in moved}
+        destroyed: list[Piece] = []
+        events: list[dict[str, Any]] = []
+        extra_turn = False
+        visits = [
+            (on, piece, square)
+            for piece, x, y, *_ in moved
+            for on, square in (("leave", (x, y)), ("enter", (piece.x, piece.y)))
+        ]
+        for on, piece, square in visits:
+            space = self.spaces.get(square)
+            if space is None or space["tile"] is None or piece.id not in self.pieces:
+                continue
+            if on == "enter" and (piece.x, piece.y) != square:
+                continue  # the tile it left has sent it elsewhere
+            x, y = square
+            owner = piece.owner
+            seat = self.players.index(owner)
+            # All conditions are about the piece as it came, so a pair of functions can trade two states.
+            functions = [
+                function
+                for function in self.tile_types[space["tile"]].functions
+                if function.applies(on, piece.kind, piece.orientation, seat, x, y)
+            ]
+            for effect in (effect for function in functions for effect in function.effects):
+                event = {"tile": space["tile"], "on": on, "x": x, "y": y, "effect": effect.kind}
+                if effect.kind == "win":
+                    events.append({**event, "player": owner})
+                    return list(changed.values()), destroyed, False, owner, events
+                if effect.kind == "extra_turn":
+                    extra_turn = True
+                    events.append({**event, "player": self.current_player})
+                    continue
+                for target in list(self._effect_targets(effect, piece, owner, x, y)):
+                    before = self._snapshot(target)
+                    shown = target.as_dict() if detailed else None
+                    if effect.kind == "destroy":
+                        del self.pieces[target.id], self._board[target.x, target.y]
+                        destroyed.append(target)
+                    elif not self._change_piece(effect, target, x, y, space["tile"]):
+                        continue
+                    else:
+                        changed.setdefault(target.id, before)
+                    if detailed:
+                        after = None if effect.kind == "destroy" else target.as_dict()
+                        events.append({**event, "before": shown, "after": after})
+        return list(changed.values()), destroyed, extra_turn, None, events
+
+    def _effect_targets(self, effect: Effect, piece: Piece, owner: str, x: int, y: int) -> Iterator[Piece]:
+        """The pieces an effect of the tile at (x, y) is for, in reading order. ``owner`` had ``piece`` as it came."""
+        if effect.target == "piece":
+            if piece.id in self.pieces:
+                yield piece
+            return
+        if effect.target == "row":
+            squares = [(column, y) for column in range(self.width)]
+        elif effect.target == "column":
+            squares = [(x, row) for row in range(self.height)]
+        else:
+            squares = [(x + dx, y + dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]
+        for square in squares:
+            target = self._board.get(square)
+            if target is None or target is piece:
+                continue
+            if effect.whose == "any" or (target.owner == owner) == (effect.whose == "own"):
+                yield target
+
+    def _change_piece(self, effect: Effect, target: Piece, x: int, y: int, tile: str) -> bool:
+        """Carry out an effect of the tile at (x, y) that keeps the piece. Returns whether anything changed."""
+        if effect.kind == "turn":
+            orientation = effect.to if effect.to is not None else (target.orientation + effect.by) % 4
+            if orientation == target.orientation:
+                return False
+            target.orientation = orientation
+        elif effect.kind == "switch_side":
+            target.owner = self.players[(self.players.index(target.owner) + 1) % len(self.players)]
+        elif effect.kind == "transform":
+            if effect.into == target.kind:
+                return False
+            target.kind = effect.into
+        else:
+            square = self._landing_square(effect, target, x, y, tile)
+            if square is None:
+                return False
+            del self._board[target.x, target.y]
+            target.x, target.y = square
+            self._board[square] = target
+        return True
+
+    def _landing_square(self, effect: Effect, piece: Piece, x: int, y: int, tile: str) -> tuple[int, int] | None:
+        """Where the tile at (x, y) sends a piece, or None if it cannot go there."""
+        if effect.by is not None:
+            dx, dy = effect.by
+            for _ in range(piece.orientation if effect.relative_to == "piece" else 0):
+                dx, dy = -dy, dx  # a quarter turn clockwise
+            candidates = [(x + dx, y + dy)]
+        elif effect.to == "opposite":
+            candidates = [(self.width - 1 - x, self.height - 1 - y)]
+        elif effect.to == "next_tile":
+            squares = self._tile_squares[tile]
+            index = squares.index((x, y))
+            candidates = squares[index + 1:] + squares[:index]
+        else:
+            candidates = [effect.to]
+        for column, row in candidates:
+            if (
+                0 <= column < self.width
+                and 0 <= row < self.height
+                and (column, row) not in self._board
+                and self._can_enter(piece, column, row)
+            ):
+                return column, row
+        return None
 
     def forfeit(self, player: str) -> None:
         """End the game as lost by ``player``, whose engine failed to give a move.
@@ -531,7 +759,10 @@ class Game:
         width, height, board, spaces, types = self.width, self.height, self._board, self.spaces, self.piece_types
         destroyed: list[str] = []
         seen: set[tuple[int, int, int]] = set()
-        pending: list[tuple[int, int, int, list[tuple[int, int]]]] = [(source.x, source.y, source.orientation, [])]
+        pending: list[tuple[int, int, int, list[tuple[int, int]]]] = []
+        for direction in types[source.kind].fire_directions:
+            pending.append((source.x, source.y, (source.orientation + direction) % 4, []))
+        pending.reverse()
         paths: list[tuple[list[tuple[int, int]], str, int]] = []
         split_occurred = False
 
@@ -657,7 +888,10 @@ class Game:
         """
         return (
             self.current_player,
-            tuple(sorted((piece.id, piece.x, piece.y, piece.orientation) for piece in self.pieces.values())),
+            tuple(sorted(
+                (piece.id, piece.x, piece.y, piece.orientation, piece.kind, piece.owner)
+                for piece in self.pieces.values()
+            )),
         )
 
     def state_key(self) -> tuple[str, int]:
@@ -671,13 +905,26 @@ class Game:
         """
         return self.current_player, self._hash
 
-    def _piece_hash(self, piece: Piece, x: int, y: int, orientation: int) -> int:
-        return hash((x, y, piece.kind, piece.owner, orientation % self._symmetry[piece.kind]))
+    def _piece_hash(self, kind: str, owner: str, x: int, y: int, orientation: int) -> int:
+        return hash((x, y, kind, owner, orientation % self._symmetry[kind]))
 
-    def _check_draw(self, lost_laser: bool) -> None:
-        """End a game without a winner by the draw rules. ``lost_laser``: this action destroyed a firing piece."""
-        if lost_laser and not any(self.piece_types[piece.kind].can_fire for piece in self.pieces.values()):
-            # Nothing can fire any more, so no piece can ever be destroyed again.
+    def _has_material(self) -> bool:
+        """Whether a piece can fire, or a tile can still win, destroy a piece or make one that fires."""
+        firing = self._firing_kinds
+        for piece in self.pieces.values():
+            if piece.kind in firing:
+                return True
+        return bool(self._visits) and can_be_decided(
+            {(self.players.index(piece.owner), piece.kind) for piece in self.pieces.values()},
+            self._visits, firing, len(self.players),
+        )
+
+    def _check_draw(self, material_changed: bool) -> None:
+        """End a game without a winner by the draw rules.
+
+        ``material_changed``: this action destroyed a piece, or changed one's type or owner.
+        """
+        if material_changed and self._draws_without_material and not self._has_material():
             self.end_reason = "insufficient-material"
         elif self.repetitions >= REPETITION_LIMIT:
             self.end_reason = "repetition"
@@ -733,21 +980,33 @@ class Game:
                         if isinstance(kind.destroy_on_hit, tuple)
                         else kind.destroy_on_hit
                     ),
+                    # Only where they differ from the default: these documents identify boards on the leaderboard.
+                    **({"fire_directions": list(kind.fire_directions)} if kind.fire_directions != (0,) else {}),
+                    **({"fire_when": kind.fire_when} if kind.fire_when != "always" else {}),
+                    **({"symbol": kind.symbol} if kind.symbol else {}),
                 }
                 for name, kind in self.piece_types.items()
             },
+            **({"tile_types": {name: tile.as_dict() for name, tile in self.tile_types.items()}} if self.tile_types else {}),
             "royal_piece_types": list(self.royal_piece_types),
             "current_player": self.current_player,
             "turn": self.turn,
             "pieces": [piece.as_dict() for piece in self.pieces.values()],
             "spaces": [
-                {"x": x, "y": y, **deepcopy(space)}
+                {
+                    "x": x,
+                    "y": y,
+                    # Lists, as in a setup: this document is also used as one.
+                    **{key: list(value) if isinstance(value, tuple) else value for key, value in space.items()
+                       if key != "tile" or value is not None},
+                }
                 for (x, y), space in sorted(self.spaces.items(), key=lambda entry: (entry[0][1], entry[0][0]))
             ],
             "game_over": self.game_over,
             "winner": self.winner,
             "end_reason": self.end_reason,
             "draw_after_quiet_moves": self.draw_after_quiet_moves,
+            "insufficient_material_draw": self.insufficient_material_draw,
             "quiet_moves": self.quiet_moves,
             "last_action": deepcopy(self.last_action),
         }

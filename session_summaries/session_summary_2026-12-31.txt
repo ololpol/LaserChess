@@ -1,0 +1,185 @@
+LASER CHESS - SESSION SUMMARY (2026-12-31)
+==========================================
+
+Goal of the session: a creator for custom pieces and tiles, with tiles whose
+functions change the game when a piece moves onto or off them. Then sample
+boards that use them, and fixes to what came up while playing: the editor, the
+leaderboard, how tiles look, and the insufficient material draw.
+
+State at the end:
+- 386 Python tests pass (320 at the start) and 53 JavaScript tests (30):
+    python3 -m unittest discover -s tests/python
+    node --test "tests/javascript/*.test.js"
+- The leaderboard holds 4829 matches and 31 rated engines and accounts. Top:
+  d3-sample-10 1692, d3-lasers-precious 1685, d3-royal-small 1661.
+- The server running at the end (pid 6399, http://127.0.0.1:8000, started
+  16:04) has all of this session's code.
+- Nothing from this session is committed, nor is the work between 2026-12-27
+  and now (restricted squares and three boards with them, the tests split by
+  language, protected laser fronts, the first insufficient material rule),
+  which has no summary of its own.
+- IMPORTANT: the game database, with password hashes and logins, is in a
+  commit that has been pushed to GitHub. See section 10.
+
+Contents
+  1. Tiles and their functions      6. Results lost on saved boards
+  2. Custom pieces                  7. How tiles look
+  3. The creator and the library    8. Insufficient material
+  4. Sample boards                  9. How it was tested
+  5. Editor changes                10. Things to know
+
+
+1. TILES AND THEIR FUNCTIONS
+----------------------------
+- A setup's "tile_types" maps names to definitions, and a space has one with
+  "tile": name (laserchess/tiles.py; rules in the README, "Tile types").
+- "one_player" decides who may enter: both players, or only the one in the
+  space's allowed_owners. That is per square, so one tile type serves both.
+- A function is {"on", "if", "do"}: when a piece enters or leaves; conditions
+  on its type, facing and owner and on the tile's column and row; and effects
+  in order: turn, destroy, switch_side, transform, move, extra_turn, win. The
+  first four can also be aimed at the neighbours, row or column of the tile.
+- Functions are data, not code. A board from someone else cannot run anything,
+  and every effect can be undone, which the search needs.
+- They run after the move and before the lasers fire. The tile that was left
+  goes first. Conditions are judged on the piece as it came, so two functions
+  can swap mirror and splitter. Turning on a tile, starting on it, or being
+  sent there by another tile does not set it off, so portals cannot loop.
+- "win" ends the game at once with end_reason "tile-win".
+- What each effect did is in the resolution's and history's "tiles", and is
+  shown on the board, in the move history and under Last action.
+
+
+2. CUSTOM PIECES
+----------------
+- The sides were already free to configure in the engine (ray_map and
+  destroy_on_hit); the creator now gives them a form.
+- New piece options: fire_directions (several beams), fire_when ("always", or
+  "acting": only when the piece itself moved, turned or swapped) and symbol.
+- A laser may turn as long as one of its beams starts on the board.
+
+
+3. THE CREATOR AND THE LIBRARY
+------------------------------
+- /creator ("Pieces & tiles" on the home page): forms with a live preview and
+  the functions in words. Starts from blank, a built-in piece, or one of six
+  example tiles (portal, turntable, mine, forge, throne, safe house).
+- Saved as saved_pieces/<name>.json and saved_tiles/<name>.json
+  (laserchess/saved_parts.py), with the same revision checks as saved boards.
+  LASERCHESS_PIECES_DIR and LASERCHESS_TILES_DIR change the folders.
+- API: GET /parts; POST /pieces and /tiles; DELETE /pieces/<name> and
+  /tiles/<name>.
+- A board has its own copy of every definition it uses, so changing the
+  library never changes a board or game. The editor offers Update when a copy
+  differs from the library.
+
+
+4. SAMPLE BOARDS
+----------------
+- portal-crossing-10x8: portals, turntables, safe houses, one prism a side.
+- throne-room-9x9: a throne, mines and forges, two lancers a side.
+- New pieces: prism (splits a beam from below to both sides, lets beams from
+  the sides through) and lancer (a laser that moves in straight lines, has a
+  shielded front and fires only when it acts).
+- Both are saved boards, so they can be edited. Their balance is untested, as
+  agreed. The library's mine also lists lancer and prism, which the example in
+  the creator does not.
+- The user has since added the tiles lance_rack and prismifier.
+
+
+5. EDITOR CHANGES
+-----------------
+- Selecting something from the library only shows what it does. It joins the
+  board's JSON when it is placed (one undo step), or with "Add to board".
+  Before, selecting it was enough to add it.
+- Restricted squares are now a built-in tile, "restricted", used like any
+  other; the separate button is gone. Boards and games with the old form (a
+  space with one allowed owner and no tile) are read as that tile, by the
+  engine and by the editor.
+- All tiles, and library pieces, can be dragged from the palette.
+
+
+6. RESULTS LOST ON SAVED BOARDS
+-------------------------------
+- A game between engines on portal-crossing-10x8 did not reach the
+  leaderboard. POST /games with the name of a saved board overwrote the
+  board's name with the whole board document (a reused variable), and the
+  finished match was refused because its board name was not text. Only the
+  server's terminal said so. The bug was as old as saved boards, and hit every
+  web game started from New game on one. Built-in boards, games started from
+  the editor and tournaments were not affected.
+- Fixed, with a test that plays such a game to the end. Games stored with the
+  document are repaired when opened.
+- With the user's agreement, the two lost results were rebuilt from the stored
+  games and submitted: greedy beat random, and d3-mirrors-precious beat greedy
+  (ids game:<game id>, so they cannot be added twice). Those two games still
+  say "Unrated" on their own pages.
+- A second bug in the same place: a state document gave allowed_owners as a
+  tuple, which Game() refuses, so rated web games on boards with restricted
+  squares were not recorded either. Fixed.
+
+
+7. HOW TILES LOOK
+-----------------
+- Tiles on the board are flat squares of their colour with a symbol. The
+  rounded outline inside them made them look like pieces and is gone.
+- The mine is charcoal instead of red and the portal purple instead of blue,
+  in the library, the sample boards and the creator's examples. Games already
+  started keep the old colours.
+
+
+8. INSUFFICIENT MATERIAL
+------------------------
+- The rule (the user's): the game is drawn once no piece can fire and no tile
+  on the board can win, destroy a piece or make one that fires. Capturing the
+  last royal piece still wins. Before, any tile that turned pieces into
+  something not royal kept a game going.
+- A tile counts only while something that sets it off exists or can still be
+  made. can_be_decided() in tiles.py follows every piece the tiles could make
+  of the ones on the board, including chains and changes of side. It does not
+  ask whether a piece can reach a tile or face the right way there.
+- It is checked whenever a piece is destroyed or changes type or side, not
+  only when a laser is lost.
+- Tiles that change a king's side or type are deliberately ignored. A board
+  that relies on such things can turn the rule off: "Draw by insufficient
+  material" under Draw rules in the editor, or insufficient_material_draw:
+  false in the setup. Repetition and the move limit still apply.
+- Saved games played on past such a draw open as the draw, without losing the
+  stored moves. This also repaired a game from 2026-12-29 that could not be
+  opened since the first version of the rule.
+
+
+9. HOW IT WAS TESTED
+--------------------
+- New: tests/python/test_tiles.py and test_saved_parts.py,
+  tests/javascript/tiles.test.js (which also runs the real engine through
+  python3), and additions to test_saved_boards.py and editor-model.test.js.
+- Undoing moves was compared with the full state before them, over random
+  games on boards with every effect.
+- The draw rule: 3000 random games on random tile boards, played on past the
+  point where the draw would be called. In the 584 that reached it, nothing
+  was destroyed, won or able to fire afterwards. This script was not kept.
+- Headless Chromium against a separate server with temporary folders: creating
+  and saving pieces and tiles, placing and dragging them, saving a board, and
+  playing on it. These scripts were not kept either.
+- The database is locked while the server runs. Copies of games.sqlite3 and
+  its -wal file were used to read it.
+
+
+10. THINGS TO KNOW
+------------------
+- saved_games/ is tracked by git, and commit 75ef27c on origin/main holds the
+  database with two accounts' password hashes (scrypt) and four logins, valid
+  until 2027-01-26. Nothing was changed about this. First item in todo.txt.
+- Leaderboard identity: the ids of the built-in boards and the engines' code
+  fingerprints are unchanged, and a test pins the board ids. evaluation.py and
+  the engine files were left alone for that reason. New fields are only part
+  of a board's id when they are used; names of players, symbols and colours
+  never are. Turning off the material draw makes it a different board.
+- Move making is about 8% slower than before on ordinary boards, measured on
+  the default board.
+- Restart the server after changing Python files. Page files (static/) only
+  need a reload.
+- Main open points (todo.txt): the pushed database, committing this work, the
+  evaluators do not understand tiles, and directions in tiles and moves are
+  the same for both sides.

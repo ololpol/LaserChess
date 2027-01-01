@@ -135,6 +135,25 @@ def board_id(game: Game) -> str:
     rules = {}
     if game.draw_after_quiet_moves != DEFAULT_QUIET_LIMIT:
         rules["draw_after_quiet_moves"] = game.draw_after_quiet_moves  # results are not comparable
+    if not game.insufficient_material_draw:
+        rules["insufficient_material_draw"] = False
+    # A tile without functions is just the restriction in its allowed_owners, however that is written.
+    for space in state["spaces"]:
+        if "tile" in space and not state["tile_types"][space["tile"]]["functions"]:
+            del space["tile"]
+    tiles = {}
+    for name in {space["tile"] for space in state["spaces"] if "tile" in space}:
+        tile = state["tile_types"][name]
+        functions = [
+            {**function, "if": {key: sorted(order.index(game.players[seat]) for seat in value) if key == "players" else value
+                                for key, value in function["if"].items()}}
+            for function in tile["functions"]
+        ]
+        tiles[name] = {"one_player": tile["one_player"], "functions": functions}  # not how it looks
+    if tiles:
+        rules["tiles"] = tiles
+    for kind in state["piece_types"].values():
+        kind.pop("symbol", None)
     return _digest({
         **rules,
         "size": [game.width, game.height],

@@ -53,6 +53,11 @@ const PieceArt = (() => {
     return { side, travel, effect: "redirect", exits };
   }
 
+  /** The board directions a firing piece shoots in, the one it faces first. */
+  function fireDirections(definition, orientation) {
+    return (definition.fire_directions ?? [0]).map((direction) => (direction + orientation) % 4);
+  }
+
   function outcomes(definition, orientation) {
     return [0, 1, 2, 3].map((side) => outcome(definition, orientation, side));
   }
@@ -155,9 +160,25 @@ const PieceArt = (() => {
       nodes.push(svg("line", face));
     }
 
-    if (definition.fire) {
+    const written = (text, x, y, size, fill) => {
+      const node = svg("text", { x, y, "text-anchor": "middle", "font-size": size, "font-weight": 700, fill: tint(fill) });
+      node.textContent = text;
+      return node;
+    };
+    const shots = definition.fire ? fireDirections(definition, piece.orientation) : [];
+    // A laser that only fires when it acts itself has a dashed ring.
+    const ring = { stroke: tint(BEAM), "stroke-width": 4, ...(definition.fire_when === "acting" ? { "stroke-dasharray": "7 5" } : {}) };
+    let symbolPlaced = false;
+    if (shots.length > 1 || (shots.length && shots[0] !== piece.orientation)) {
+      for (const direction of shots) {
+        nodes.push(svg("path", { d: "M50 12 L65 34 H56 V50 H44 V34 H35 Z", fill: tint(BEAM), transform: `rotate(${direction * 90} 50 50)` }));
+      }
+      nodes.push(svg("circle", { cx: 50, cy: 50, r: 16, fill: INK, ...ring }));
+      if (definition.symbol) nodes.push(written(definition.symbol, 50, 58, definition.symbol.length > 1 ? 16 : 22, "#ffffff"));
+      symbolPlaced = true;
+    } else if (definition.fire) {
       nodes.push(svg("g", { transform: `rotate(${piece.orientation * 90} 50 50)` }, [
-        svg("circle", { cx: 50, cy: 59, r: 19, fill: ghost ? "none" : INK, stroke: tint(BEAM), "stroke-width": 4 }),
+        svg("circle", { cx: 50, cy: 59, r: 19, fill: ghost ? "none" : INK, ...ring }),
         svg("path", { d: "M50 14 L68 42 H56 V59 H44 V42 H32 Z", fill: tint(BEAM) }),
       ]));
     } else if (definition.swap) {
@@ -178,10 +199,15 @@ const PieceArt = (() => {
           fill: tint(SHIELD), stroke: INK, "stroke-width": 3,
         }));
       } else {
-        const letter = svg("text", { x: 50, y: 65, "text-anchor": "middle", "font-size": 42, "font-weight": 700, fill: tint("#ffffff") });
-        letter.textContent = piece.kind.slice(0, 1).toUpperCase();
-        nodes.push(letter);
+        nodes.push(written(definition.symbol || piece.kind.slice(0, 1).toUpperCase(), 50, 65, 42, "#ffffff"));
+        symbolPlaced = true;
       }
+    }
+    if (definition.symbol && !symbolPlaced) {
+      nodes.push(
+        svg("circle", { cx: 79, cy: 79, r: 15, fill: INK, stroke: palette.line, "stroke-width": 2 }),
+        written(definition.symbol, 79, 86, definition.symbol.length > 1 ? 14 : 20, "#ffffff"),
+      );
     }
     return nodes;
   }
@@ -288,7 +314,11 @@ const PieceArt = (() => {
     const last = game.last_action;
     if (!last?.before) return [];
     const nodes = [beams(last.lasers)];
-    const removed = last.lasers.flatMap((laser) => laser.removed);
+    const tileEvents = last.tiles ?? [];
+    const removed = [
+      ...last.lasers.flatMap((laser) => laser.removed),
+      ...tileEvents.filter((event) => event.effect === "destroy").map((event) => event.before),
+    ];
     const taken = (square) => [...game.pieces, ...removed].some((piece) => piece.x === square.x && piece.y === square.y);
 
     last.before.forEach((was, index) => {
@@ -303,6 +333,12 @@ const PieceArt = (() => {
       // Shrink the outline into the corner when something stands on that square now.
       nodes.push(placedGhost(was, game, taken(was)));
     });
+    for (const { tile, effect, before, after } of tileEvents) {
+      if (!before || effect === "destroy") continue;
+      const tint = game.tile_types?.[tile]?.color || "#ffffff";
+      nodes.push(highlight(after, tint));
+      if (effect === "move") nodes.push(travelArrow(before, after, tint));
+    }
     for (const piece of removed) {
       const cross = `M${piece.x + 0.16} ${piece.y + 0.16} l0.68 0.68 M${piece.x + 0.84} ${piece.y + 0.16} l-0.68 0.68`;
       nodes.push(
@@ -331,5 +367,5 @@ const PieceArt = (() => {
     return hint ? [previous, svg("g", { class: "hint-move" }, suggestion(game, hint))] : [previous];
   }
 
-  return { SIDES, color, outcomes, describe, icon, diagram, beams, overlay };
+  return { SIDES, color, fireDirections, outcomes, describe, icon, diagram, beams, overlay };
 })();

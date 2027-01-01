@@ -16,7 +16,7 @@ from threading import Lock, RLock, Thread
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import accounts, elo, leaderboard, matches, runs, saved_boards, saved_engines
+from . import accounts, elo, leaderboard, matches, runs, saved_boards, saved_engines, saved_parts
 from .accounts import AccountError, LoginFailed, account_key
 from .engine import Game, GameError, default_setup
 from .engines import Engine, EngineError, create_engine, list_engines, list_evaluators
@@ -24,7 +24,7 @@ from .engines.base import EngineTimeout, move_timeout
 from .game_store import DEFAULT_PATH, MEMORY, GameStore, StoreError
 from .match_client import QUEUE_NAME
 from .setup_check import check_setup
-from .setups import DEFAULT_SETUP, SETUPS, get_setup, list_setups
+from .setups import DEFAULT_SETUP, PIECE_TYPES, SETUPS, get_setup, list_setups
 
 LOG = logging.getLogger("laserchess.server")
 GAMES: dict[str, "GameSession"] = {}  # the games in use; STORE has all of them
@@ -117,6 +117,11 @@ def delete_matches(body: dict[str, Any]) -> int:
         if (any(side["id"] == value for side in match["engines"]) if key == "engine" else match[key] == value)
     ]
     return STORE.delete_matches(doomed) if doomed else 0
+
+
+def board_label(board: Any) -> str:
+    """A game's board name. Games on saved boards used to be stored with the whole board instead."""
+    return board["name"] if isinstance(board, dict) else board
 
 
 def position_digest(game: Game) -> str:
@@ -334,13 +339,27 @@ class GameSession:
             delay_ms=document["delay_ms"],
             revision=document["revision"],
             version=document["version"],
-            board=document["board"],
+            board=board_label(document["board"]),
             created=document["created"],
             # Games from before matches were recorded only count if they had not started.
             match=document.get("match") or {"eligible": not moves, "sides": {}, "outcome": None},
         )
+        cut_short = False
         for move in moves:
+            if session.game.end_reason == "insufficient-material":
+                # It was played on before the rules called this a draw. Open it as the draw it now is.
+                LOG.warning("Game %s is now a draw by insufficient material after %d moves", game_id, session.game.turn)
+                cut_short = True
+                session.match["eligible"] = False
+                break
             session._record(move["action"], move["engine"], move["stats"])
+        if cut_short:
+            session.saved_moves = len(moves)  # the moves after the draw stay stored
+            if position_digest(session.game) != document["position"]:
+                session.revision += 1
+                session.version += 1
+                session.save()  # so that the list of games shows it as finished
+            return session
         if document.get("forfeit"):
             session.game.forfeit(document["forfeit"])
             session.forfeit = document["forfeit"]
@@ -503,6 +522,7 @@ class GameSession:
                 "before": resolution["before"],
                 "to": {"x": resolution.get("x"), "y": resolution.get("y")},
                 "destroyed": [piece for laser in resolution["lasers"] for piece in laser["removed"]],
+                "tiles": resolution.get("tiles", []),
                 "game_over": self.game.game_over,
                 "winner": self.game.winner,
             }
@@ -807,6 +827,11 @@ class Handler(BaseHTTPRequestHandler):
             "/": "index.html",
             "/index.html": "index.html",
             "/editor": "editor.html",
+            "/creator": "creator.html",
+            "/creator.js": "creator.js",
+            "/creator.css": "creator.css",
+            "/creator-model.js": "creator-model.js",
+            "/tiles.js": "tiles.js",
             "/app.js": "app.js",
             "/account.js": "account.js",
             "/panels.js": "panels.js",
@@ -860,6 +885,14 @@ class Handler(BaseHTTPRequestHandler):
                 LOG.exception("Unable to list saved boards")
             self._send(200, {"default": DEFAULT_SETUP, "setups": setups})
             return
+        if path.rstrip("/") == "/parts":
+            try:
+                saved = saved_parts.list_parts()
+            except OSError:
+                LOG.exception("Unable to list saved pieces and tiles")
+                saved = {"pieces": [], "tiles": []}
+            self._send(200, {**saved, "built_in_pieces": PIECE_TYPES, "built_in_royal": ["king"]})
+            return
         if path.rstrip("/") == "/default-setup":
             self._send(200, {"setup": default_setup()})
             return
@@ -877,7 +910,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, match_stats(parse_qs(urlsplit(self.path).query)))
                 return
             if path.rstrip("/") == "/games":
-                self._send(200, {"games": STORE.summaries(), "now": time.time()})
+                games = [
+                    {**game, "board": board_label(game["board"])} if "board" in game else game
+                    for game in STORE.summaries()
+                ]
+                self._send(200, {"games": games, "now": time.time()})
                 return
             game_id, subresource = self._route()
             with GAMES_LOCK:
@@ -923,8 +960,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise GameError("setup_name must be text.")
                     if name in SETUPS:
                         setup = get_setup(name)
-                    elif board := saved_boards.get_board(name):
-                        setup = board["setup"]
+                    elif saved := saved_boards.get_board(name):
+                        setup = saved["setup"]
                     else:
                         raise GameError(
                             f"Unknown setup_name {name!r}. Built-in boards: {', '.join(SETUPS)}; "
@@ -949,6 +986,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/setups":
                 self._save_board()
+                return
+            if path in ("/pieces", "/tiles"):
+                self._save_part(path[1:])
                 return
             if path == "/engines":
                 self._create_engine()
@@ -1071,6 +1111,24 @@ class Handler(BaseHTTPRequestHandler):
             LOG.exception("Unable to save a board")
             self._send(500, {"error": f"The board could not be written to {saved_boards.BOARDS_DIR}."})
 
+    def _save_part(self, kind: str) -> None:
+        """Save a custom piece or tile."""
+        body = self._body()  # read it even if refused, or the client may not get the response
+        try:
+            self._check_may_write()
+            part = saved_parts.save_part(
+                kind, body.get("name"), body.get("definition"), body.get("description", ""),
+                body.get("royal", False), body.get("replace"),
+            )
+            self._send(200 if body.get("replace") else 201, part)
+        except WriteRefused as error:
+            self._send(403, {"error": str(error)})
+        except saved_boards.BoardConflict as error:
+            self._send(409, {"error": str(error), "revision": error.revision})
+        except OSError:
+            LOG.exception("Unable to save a %s", kind[:-1])
+            self._send(500, {"error": f"It could not be written to {saved_parts.DIRECTORIES[kind]}."})
+
     def _create_engine(self) -> None:
         body = self._body()  # read it even if refused, or the client may not get the response
         try:
@@ -1090,7 +1148,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._check_may_write()
                 self._send(200, {"deleted": delete_matches(body)})
                 return
-            if len(parts) != 2 or parts[0] not in ("setups", "games", "engines"):
+            if len(parts) != 2 or parts[0] not in ("setups", "games", "engines", "pieces", "tiles"):
                 self._send(404, {"error": "Unknown endpoint."})
                 return
             body = self._body()
@@ -1100,6 +1158,8 @@ class Handler(BaseHTTPRequestHandler):
                 deleted = delete_game(key)
             elif collection == "engines":
                 deleted = saved_engines.delete(key)
+            elif collection in ("pieces", "tiles"):
+                deleted = saved_parts.delete_part(collection, key, body.get("revision"))
             else:
                 deleted = saved_boards.delete_board(key, body.get("revision"))
             if deleted:
@@ -1109,7 +1169,8 @@ class Handler(BaseHTTPRequestHandler):
             elif collection == "engines":
                 self._send(404, {"error": "There is no saved engine with that name."})
             else:
-                self._send(404, {"error": "There is no saved board with that name."})
+                kind = "board" if collection == "setups" else collection[:-1]
+                self._send(404, {"error": f"There is no saved {kind} with that name."})
         except StoreError as error:
             LOG.error("%s", error)
             self._send(500, {"error": str(error)})

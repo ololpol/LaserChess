@@ -1,22 +1,29 @@
 LASER CHESS - TODO / FUTURE WORK
 ================================
 Grouped by area. Inside each group, the first items are the most pressing.
-See session_summaries/ for what has already been done (latest: 2026-12-27).
+See session_summaries/ for what has already been done (latest: 2026-12-31).
 
 
 PRIORITY: DO SOON
 -----------------
-[ ] Add saved_games/ to .gitignore before the next commit. It is neither
-    ignored nor tracked, and the database now holds account password hashes
-    and login tokens. Run logs (saved_games/run_logs/) live there too.
-[ ] Commit this session's work. New files are untracked: laserchess/
-    accounts.py, elo.py, runs.py, upload.py, static/account.js, runs.js,
-    runs.css, tournaments.html, experiments.html, tests/test_accounts.py,
-    test_elo.py, test_upload.py, test_runs.py.
-[ ] Line endings: HEAD has LF, the working tree has CRLF in every file, so
-    git diff shows every line changed (use --ignore-all-space). Pick one and
-    add a .gitattributes. Files written by the scripts (games.jsonl,
-    report.txt, config.json) use LF whatever the rest does.
+[ ] SECURITY: saved_games/ is tracked by git and has been pushed. Commit
+    75ef27c, which is on origin/main (GitHub), holds games.sqlite3 with two
+    accounts' password hashes and four logins (valid until 2027-01-26).
+    - Change or recreate those accounts if the passwords are used elsewhere
+      (there is no way to change a password yet, see ACCOUNTS), and delete
+      the stored logins.
+    - Add saved_games/ to .gitignore and run "git rm -r --cached
+      saved_games" before the next commit.
+    - That leaves the file in the history: rewrite it (git filter-repo) and
+      force-push, or accept it if the repository is private.
+[ ] Commit the work since 2026-12-27. Untracked: laserchess/errors.py,
+    tiles.py, saved_parts.py; static/creator.html, creator.css, creator.js,
+    creator-model.js, tiles.js; tests/javascript/, tests/python/test_tiles.py,
+    test_saved_parts.py; saved_pieces/, saved_tiles/ and five saved_boards/.
+    The move of the tests to tests/python is only staged.
+[ ] Line endings: the source files are CRLF both in git and on disk, files
+    written by the server and scripts (saved boards, pieces, tiles, results)
+    are LF. Add a .gitattributes so this does not depend on the editor.
 [ ] SECURITY: protect every state-changing request like saving and deleting.
     Creating games, moves for guest sides, undo, controllers, playback,
     forfeit and engine-move still accept cross-site requests (requests that
@@ -24,21 +31,22 @@ PRIORITY: DO SOON
     sites cannot read or send). Also check the Host on all requests: with
     DNS rebinding a website can list, create and change games.
 [ ] Test the rest of the web UI in a real browser. Headless Chromium is
-    available now (Playwright, python3 -c "import playwright") and was used
-    for the login, new-game form, Players panel, leaderboard, Tournaments and
-    Experiments pages. Not yet checked:
+    available (Playwright, python3 -c "import playwright") and was used for
+    the login, new-game form, Players panel, leaderboard, Tournaments and
+    Experiments pages, and on 2026-12-31 for the creator, the editor (mouse
+    dragging, symmetric editing, saving, starting a game) and playing on
+    boards with tiles. Not yet checked:
     - the Engines page, including the evaluator parameters form;
     - the "engine error" panel (Try again / End as engine loss);
     - engine turns with two tabs on one game, and an open tab during a
       server restart;
-    - the board shape on 10x8 boards at phone widths, and the piece/beam
-      overlay lining up with the squares;
-    - the editor: mouse and touch dragging, symmetric editing, shortcuts,
-      the Save dialog, and the top bar wrapping;
-    - every page at phone widths (the Tournaments run list and forms, the
-      leaderboard's sticky columns and tooltips).
-    Consider turning the session's Playwright scripts into tests (see the
-    2026-12-27 summary, section 11).
+    - touch dragging and most keyboard shortcuts in the editor;
+    - the board and every page except the creator at phone widths (the
+      editor, the Tournaments run list and forms, the leaderboard's sticky
+      columns and tooltips).
+    Consider keeping Playwright scripts as tests. Both sessions wrote them and
+    threw them away, and the lost results on saved boards (2026-12-31 summary,
+    section 6) would have been caught by one that plays a game from New game.
 [ ] Tune the `standard` evaluator, using the experiment's results
     (experiments/main/report.txt; the full run is done). The final's top
     scorer, d3-lasers-precious (laser worth 20), beat material-heavy,
@@ -113,8 +121,12 @@ RULES / GAME CORE
     format of preview_lasers().
 [ ] Limit board size in Game or POST /games. Width and height are unbounded
     and a trace costs about 1 s per million squares.
-[ ] Game design: lasers can be destroyed from every side (destroy_on_hit
-    defaults to true). Consider protected lasers.
+[ ] A change to the rules can make saved games unopenable, because they are
+    restored by replaying their moves. Games played on past a new draw now
+    open as that draw; anything else still fails. Consider storing a rules
+    version, or the position itself, with each game.
+[ ] make_move/unmake_move is about 8% slower than before tiles and firing
+    options were added, also on boards without them. Profile _execute().
 [ ] Game.copy() also deep-copies the undo stack; consider clearing it in the
     copy.
 [ ] Note: swap actions are listed in neighbour order rather than piece order.
@@ -173,13 +185,23 @@ EVALUATION FUNCTIONS
     results change between odd and even depths (not tested).
 [ ] Derived piece values (derived_piece_value) are hand-picked heuristics;
     validate or tune them.
+[ ] The evaluators know nothing about tiles: not that a king near a throne is
+    about to win, that a mine is dangerous, or what a forge could make of a
+    piece. Engines only see what happens within their search depth. Any
+    change to evaluation.py starts new leaderboard rows for every engine
+    that uses it, so collect such changes into one.
+[ ] The threat and coverage terms count a laser that only fires when it acts
+    (fire_when "acting") as if it fired every turn, and a piece's derived
+    value does not depend on how many directions it fires in.
 [ ] New evaluation ideas: royal safety (enemy actions that could hit the
     king next turn), beam control near royals, defender placement,
     tempo/initiative.
 [ ] The beam-pressure evaluator mostly draws by repetition in self-play;
     improve it or treat it only as an example. It has no saved engine.
 [ ] A piece name in piece_values is accepted if any built-in or saved board
-    has it, so it can be silently unused on the board being played.
+    has it, so it can be silently unused on the board being played. Custom
+    pieces make this worse: one that is only in the library is refused, and
+    two boards can have different pieces under one name.
 
 
 NEW ENGINES
@@ -252,6 +274,8 @@ LEADERBOARD
     game and playing on. Clear match_outcome on undo.
 [ ] Engine results on boards over 30x30 are rejected, so tournament and web
     results on them are lost. Record them by board id, or warn up front.
+[ ] When a rated web game cannot be recorded, only the server's terminal says
+    so ("is not recorded as a match"). Show it on the game page.
 [ ] A result the server rejects is dropped for good; keep it in a file.
 [ ] Record and filter by match conditions (quiet limit on default boards,
     random openings, parallel jobs); they affect results and speed.
@@ -274,6 +298,10 @@ SAMPLE BOARDS
 [ ] Extend the board search: more candidates, hand-designed layouts (the
     editor can make these), other sizes, and layouts that also aim for
     fewer draws. The current boards were selected under the old mirror rule.
+[ ] portal-crossing-10x8 and throne-room-9x9 (saved boards, samples of tiles
+    and custom pieces) are not balanced by any real test. In six quick games
+    each, red scored 3-1 with 2 draws, and 5-1; the throne itself decided
+    none of the last six. Try nearer kings or fewer mines.
 [ ] compact-8x8 was drawish; look for a balanced, decisive 8x8 board.
 
 
@@ -284,7 +312,45 @@ BOARD EDITOR
     differently. Warn, or mirror the moves.
 [ ] New pieces default to orientation 0, so a red defender's shield faces
     away from the enemy. Choose the default per side.
-[ ] Board resizing without using JSON.
+[ ] Board resizing without using JSON. Likewise draw_after_quiet_moves, which
+    belongs in the new Draw rules panel.
+[ ] The legend under the board still shows "Special space" as a dashed
+    outline, which now only applies to squares that are not tiles. Tiles of
+    one type next to each other merge into one block of colour; consider a
+    thin line or a light/dark shade. The forge and the restricted tile are
+    nearly the same grey.
+
+
+CUSTOM PIECES AND TILES
+-----------------------
+[ ] Moves and tile functions use board directions, the same for both sides:
+    "forward" for red is "back" for blue. It takes two functions (one per
+    player) to push each side its own way, and a piece cannot have a pawn-like
+    move at all. Add "relative to the owner", and let the symmetry check see
+    functions and moves that are not symmetric.
+[ ] More conditions and effects: neighbours, number of turns, only once, a
+    piece count; creating a piece (this breaks the assumption in _execute()
+    that positions from before a capture never return); pushing other pieces;
+    optionally letting a piece that a tile moves set off the tile it lands on
+    (needs protection against endless loops between portals).
+[ ] More firing options: every few turns, or a number of shots. These need
+    state that goes into state_key() and the undo record.
+[ ] Functions written as code instead of chosen from a list were left out on
+    purpose: anyone who can reach the server could run code on it, and the
+    search must be able to undo every effect. If wanted, allow only functions
+    registered in a Python file on the server, as evaluators are.
+[ ] The creator cannot: reorder functions or effects, try a tile out on a
+    small board, or make tiles that turn or block beams (spaces support
+    ray_map and blocks_movement, but only through the JSON).
+[ ] Conditions on the owner say red and blue in the creator, but mean the
+    first and second player. On a board with other names that may surprise.
+[ ] Updating a piece or tile in the library has to be repeated on every board
+    that uses it (Update in the editor). Offer to update all saved boards,
+    warning that a changed function makes it a new board on the leaderboard.
+[ ] The insufficient material check does not ask whether a piece can reach a
+    tile or face the right way there, so some hopeless games run on to the
+    move limit. It also ignores tiles that change a king's side or type, by
+    decision; boards that rely on those can turn the rule off.
 
 
 SERVER / API

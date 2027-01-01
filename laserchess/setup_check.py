@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .engine import DIRECTIONS, Game, GameError
+from .engine import Game, GameError
 
 MAX_SIDE = 30  # larger boards are impractical to edit and slow to preview
 
@@ -55,8 +55,7 @@ def check_setup(setup: Any) -> dict[str, Any]:
         if not lasers:
             warnings.append(f"{player} has no laser.")
         for laser in lasers:
-            dx, dy = DIRECTIONS[laser.orientation]
-            if not (0 <= laser.x + dx < game.width and 0 <= laser.y + dy < game.height):
+            if not game._fires_into_board(laser, laser.orientation):
                 warnings.append(f"{player}'s laser at ({laser.x}, {laser.y}) points off the board.")
 
     beams = game.preview_lasers()

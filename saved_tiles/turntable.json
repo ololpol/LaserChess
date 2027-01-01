@@ -1,0 +1,30 @@
+{
+  "description": "Turns a piece as it arrives and again as it leaves.",
+  "definition": {
+    "one_player": false,
+    "functions": [
+      {
+        "on": "enter",
+        "if": {},
+        "do": [
+          {
+            "effect": "turn",
+            "by": 1
+          }
+        ]
+      },
+      {
+        "on": "leave",
+        "if": {},
+        "do": [
+          {
+            "effect": "turn",
+            "by": 1
+          }
+        ]
+      }
+    ],
+    "symbol": "\u21bb",
+    "color": "#c98a2e"
+  }
+}

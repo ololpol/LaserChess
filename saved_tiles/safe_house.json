@@ -1,0 +1,19 @@
+{
+  "description": "Only its owner may enter, and moves again after leaving.",
+  "definition": {
+    "one_player": true,
+    "functions": [
+      {
+        "on": "leave",
+        "if": {},
+        "do": [
+          {
+            "effect": "extra_turn"
+          }
+        ]
+      }
+    ],
+    "symbol": "\u2302",
+    "color": "#3d8b6b"
+  }
+}

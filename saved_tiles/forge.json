@@ -1,0 +1,38 @@
+{
+  "description": "Turns a mirror into a splitter, and a splitter into a mirror.",
+  "definition": {
+    "one_player": false,
+    "functions": [
+      {
+        "on": "enter",
+        "if": {
+          "kinds": [
+            "mirror"
+          ]
+        },
+        "do": [
+          {
+            "effect": "transform",
+            "into": "splitter"
+          }
+        ]
+      },
+      {
+        "on": "enter",
+        "if": {
+          "kinds": [
+            "splitter"
+          ]
+        },
+        "do": [
+          {
+            "effect": "transform",
+            "into": "mirror"
+          }
+        ]
+      }
+    ],
+    "symbol": "\u2692",
+    "color": "#6d7a86"
+  }
+}

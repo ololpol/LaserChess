@@ -63,13 +63,13 @@ def _path(name: Any) -> Path:
     return BOARDS_DIR / f"{name}.json"
 
 
-def _revision(content: bytes) -> str:
+def file_revision(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()[:16]
 
 
 def _current_revision(path: Path) -> str | None:
     try:
-        return _revision(path.read_bytes())
+        return file_revision(path.read_bytes())
     except FileNotFoundError:
         return None
 
@@ -81,14 +81,44 @@ def _too_deep(value: Any, depth: int = 0) -> bool:
     return any(_too_deep(child, depth + 1) for child in children)
 
 
-def _encode(document: dict[str, Any]) -> bytes:
+def encode(document: dict[str, Any]) -> bytes:
     if _too_deep(document):
-        raise BoardError("The setup is nested too deeply.")
+        raise BoardError("The definition is nested too deeply.")
     try:
         # NaN and Infinity would make the whole board list unreadable for browsers.
         return (json.dumps(document, indent=2, allow_nan=False) + "\n").encode("utf-8")
     except ValueError as error:
-        raise BoardError("The setup contains a number that is not valid JSON.") from error
+        raise BoardError("The definition contains a number that is not valid JSON.") from error
+
+
+def replace_file(path: Path, content: bytes, replace: Any, conflict: str) -> None:
+    """Write a saved file, overwriting an existing one only if ``replace`` is its current revision."""
+    with _LOCK:
+        current = _current_revision(path)
+        if current is not None and replace != current:
+            raise BoardConflict(conflict, current)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.parent / f".{uuid4().hex}.tmp"
+        try:
+            with temporary.open("xb") as file:
+                file.write(content)
+                file.flush()
+                os.fsync(file.fileno())
+            temporary.replace(path)  # atomic, so a crash never leaves half a file
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def delete_file(path: Path, revision: Any) -> bool:
+    """Delete a saved file that is still at ``revision``. Returns whether it existed."""
+    with _LOCK:
+        current = _current_revision(path)
+        if current is None:
+            return False
+        if revision != current:
+            raise BoardConflict(f"{path.stem!r} has changed since it was loaded.", current)
+        path.unlink()
+        return True
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -102,7 +132,7 @@ def _read(path: Path) -> dict[str, Any]:
         raise BoardError(f"{path.name} cannot be read: {error}") from error
     if not isinstance(document, dict) or not isinstance(document.get("description", ""), str):
         raise BoardError(f"{path.name} must be an object with a setup and a text description.")
-    _encode(document)
+    encode(document)
     setup = document.get("setup")
     game = Game(setup)
     if max(game.width, game.height) > MAX_SIDE:
@@ -113,7 +143,7 @@ def _read(path: Path) -> dict[str, Any]:
         "width": game.width,
         "height": game.height,
         "setup": setup,
-        "revision": _revision(content),
+        "revision": file_revision(content),
     }
 
 
@@ -156,36 +186,14 @@ def save_board(name: Any, setup: Any, description: Any = "", replace: Any = None
         raise BoardError(f"{name!r} is a built-in board. Choose another name.")
     if not isinstance(description, str) or len(description) > MAX_DESCRIPTION:
         raise BoardError(f"The description must be text of at most {MAX_DESCRIPTION} characters.")
-    content = _encode({"description": description.strip(), "setup": setup})
+    content = encode({"description": description.strip(), "setup": setup})
     report = check_setup(setup)
     if report["problems"]:
         raise BoardError(" ".join(report["problems"]))
-
-    with _LOCK:
-        current = _current_revision(path)
-        if current is not None and replace != current:
-            raise BoardConflict(f"A saved board called {name!r} already exists.", current)
-        BOARDS_DIR.mkdir(parents=True, exist_ok=True)
-        temporary = BOARDS_DIR / f".{uuid4().hex}.tmp"
-        try:
-            with temporary.open("xb") as file:
-                file.write(content)
-                file.flush()
-                os.fsync(file.fileno())
-            temporary.replace(path)  # atomic, so a crash never leaves half a board
-        finally:
-            temporary.unlink(missing_ok=True)
-        return _read(path)
+    replace_file(path, content, replace, f"A saved board called {name!r} already exists.")
+    return _read(path)
 
 
 def delete_board(name: Any, revision: Any) -> bool:
     """Delete a board that is still at ``revision``. Returns whether it existed."""
-    path = _path(name)
-    with _LOCK:
-        current = _current_revision(path)
-        if current is None:
-            return False
-        if revision != current:
-            raise BoardConflict(f"{name!r} has changed since it was loaded.", current)
-        path.unlink()
-        return True
+    return delete_file(_path(name), revision)

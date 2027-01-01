@@ -7,17 +7,23 @@
  *
  * With symmetric editing on, an edit is repeated for the opponent rotated 180
  * degrees about the middle of the board, as one undo step. A piece's partner is
- * the opponent's piece of the same kind on the opposite square, and a restricted
- * square's partner is the opposite square restricted to the opponent.
+ * the opponent's piece of the same kind on the opposite square, and a tile's partner is
+ * the same tile on the opposite square, for the opponent if it belongs to one player.
  *
- * A restricted square is a space whose `allowed_owners` lists one player: only
- * that player's pieces may enter it.
+ * A tile is a space with a `tile`, the name of one of the setup's `tile_types`. The type
+ * says whether it is open to both players or belongs to one, who is then the only one in
+ * its `allowed_owners`. A square that merely has one owner is the built-in restricted tile.
+ *
+ * The model also knows a catalogue of types the board does not have. They can be placed like
+ * the board's own, and are only copied into the setup by doing so, or by asking for it.
  */
 const EditorModel = (() => {
   const STEPS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   const UNDO_LIMIT = 500;
   const UNPAIRED = "Only that piece changed: it had no matching piece on the opposite square.";
-  const UNPAIRED_SQUARE = "Only that square changed: the opposite square was not restricted to the other side.";
+  const UNPAIRED_SQUARE = "Only that square changed: the opposite square was not a matching tile.";
+
+  const RESTRICTED = Tiles.BUILT_IN.find((tile) => tile.name === "restricted");
 
   const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -34,10 +40,29 @@ const EditorModel = (() => {
       space.allowed_owners = [...owners];
     } else if (space) {
       delete space.allowed_owners;
-      // A space with nothing special left about it is an ordinary square.
-      if (Object.keys(space).every((key) => key === "x" || key === "y")) spaces.splice(spaces.indexOf(space), 1);
+      dropIfOrdinary(spaces, space);
     }
   }
+
+  /** Make square (x, y) of `spaces` a `tile`, or no tile if it is null. Its owners are set separately. */
+  function setTile(spaces, x, y, tile) {
+    let space = spaceIn(spaces, x, y);
+    if (tile) {
+      if (!space) spaces.push(space = { x, y });
+      space.tile = tile;
+    } else if (space) {
+      delete space.tile;
+      dropIfOrdinary(spaces, space);
+    }
+  }
+
+  function dropIfOrdinary(spaces, space) {
+    // A space with nothing special left about it is an ordinary square.
+    if (Object.keys(space).every((key) => key === "x" || key === "y")) spaces.splice(spaces.indexOf(space), 1);
+  }
+
+  /** Whether a space can be dragged: it is restricted to one side, or a tile. */
+  const isMovable = (space) => Boolean(reservedFor(space) || space?.tile);
 
   /** Fill in what the server would default, so every piece can be drawn and referred to. */
   function normalize(setup) {
@@ -45,6 +70,7 @@ const EditorModel = (() => {
     result.royal_piece_types ??= [];
     result.pieces ??= [];
     result.spaces ??= [];
+    nameRestricted(result);
     const ids = new Set(result.pieces.map((piece) => piece.id));
     for (const piece of result.pieces) {
       piece.orientation ??= 0;
@@ -54,6 +80,24 @@ const EditorModel = (() => {
       }
     }
     return result;
+  }
+
+  /** Make squares that merely have one owner restricted tiles, as the engine does. */
+  function nameRestricted(setup) {
+    const own = setup.tile_types?.[RESTRICTED.name];
+    if (own && (!own.one_player || own.functions?.length)) return; // the board uses the name for something else
+    for (const space of setup.spaces.filter((item) => reservedFor(item) && !item.tile)) {
+      space.tile = RESTRICTED.name;
+      setup.tile_types = { [RESTRICTED.name]: clone(RESTRICTED.definition), ...setup.tile_types };
+    }
+  }
+
+  /** Forget the restricted tile when no square is one: it is always on offer, so nothing is lost. */
+  function dropUnusedRestricted(setup) {
+    const own = setup.tile_types?.[RESTRICTED.name];
+    if (!own || own.functions?.length || setup.spaces.some((space) => space.tile === RESTRICTED.name)) return;
+    delete setup.tile_types[RESTRICTED.name];
+    if (!Object.keys(setup.tile_types).length) delete setup.tile_types;
   }
 
   function freeId(taken, owner, kind) {
@@ -70,8 +114,16 @@ const EditorModel = (() => {
     let past = [];
     let future = [];
     let symmetryWanted = false;
+    let catalogue = { pieces: [], tiles: [] }; // lists of {name, definition, royal}
+
+    const inCatalogue = (kind, name) => catalogue[kind].find((part) => part.name === name);
+    const tilePart = (name) => RESTRICTED.name === name ? RESTRICTED : inCatalogue("tiles", name);
+    /** The rules of a type, the board's own version if it has one. Undefined if it is not known. */
+    const pieceType = (name) => setup.piece_types[name] ?? inCatalogue("pieces", name)?.definition;
+    const tileType = (name) => setup.tile_types?.[name] ?? tilePart(name)?.definition;
 
     function commit(nextSetup, nextSource = source) {
+      dropUnusedRestricted(nextSetup);
       if (setup) {
         past.push({ setup, source });
         if (past.length > UNDO_LIMIT) past.shift();
@@ -157,10 +209,12 @@ const EditorModel = (() => {
 
     /** The first usable direction from `orientation`; lasers skip those facing off the board. */
     function usableOrientation(kind, x, y, orientation, step = 1) {
-      if (!setup.piece_types[kind].fire) return orientation;
+      const type = pieceType(kind);
+      if (!type.fire) return orientation;
       for (let turns = 0; turns < 4; turns += 1) {
         const candidate = (orientation + turns * step + 4 * turns) % 4;
-        if (facesBoard(x, y, candidate)) return candidate;
+        // As in the engine, one beam that starts on the board is enough.
+        if (PieceArt.fireDirections(type, candidate).some((direction) => facesBoard(x, y, direction))) return candidate;
       }
       return orientation;
     }
@@ -169,6 +223,7 @@ const EditorModel = (() => {
       const error = addProblem(owner, x, y);
       if (error) return { error };
       const next = clone(setup);
+      if (!Object.hasOwn(next.piece_types, kind)) putPieceType(next, kind, inCatalogue("pieces", kind));
       const taken = new Set(next.pieces.map((piece) => piece.id));
       const piece = { id: freeId(taken, owner, kind), kind, owner, x, y, orientation: usableOrientation(kind, x, y, orientation) };
       next.pieces.push(piece);
@@ -274,10 +329,7 @@ const EditorModel = (() => {
       return { id, note };
     }
 
-    /** Why square (x, y) cannot be restricted to `owner`, or "" if it can. */
-    function restrictionObstacle(owner, x, y) {
-      return ownersObstacle([owner], x, y);
-    }
+    const tileAt = (x, y) => spaceIn(setup.spaces, x, y)?.tile ?? null;
 
     /** Why square (x, y) cannot become one only `owners` may enter, or "" if it can. */
     function ownersObstacle(owners, x, y) {
@@ -289,55 +341,160 @@ const EditorModel = (() => {
       return "";
     }
 
-    function restrictionProblem(owner, x, y) {
-      const error = restrictionObstacle(owner, x, y);
-      if (error || !symmetric()) return error;
+    /**
+     * The opposite square if it is what (x, y) is, restricted to the opponent or the same tile,
+     * which symmetric editing moves along with (x, y).
+     */
+    function restrictionPartner(x, y) {
+      const space = spaceIn(setup.spaces, x, y);
       const other = oppositeSquare(x, y);
-      if (other.x === x && other.y === y) return "The centre square has no opposite, so it cannot be restricted to one side symmetrically.";
-      const otherError = restrictionObstacle(otherPlayer(owner), other.x, other.y);
-      return otherError && `The opposite square cannot be restricted. ${otherError}`;
+      if (!symmetric() || !isMovable(space) || sameSquare(other, { x, y })) return null;
+      const mate = spaceIn(setup.spaces, other.x, other.y);
+      const owner = reservedFor(space);
+      const matches = (mate?.tile ?? null) === (space.tile ?? null) && reservedFor(mate) === (owner && otherPlayer(owner));
+      return matches ? other : null;
     }
 
-    /** Whether clicking (x, y) with the restricted-square tool for `owner` would lift a restriction. */
-    const liftsRestriction = (owner, x, y) => reservedFor(spaceIn(setup.spaces, x, y)) === owner;
+    // ------------------------------------------------------------------- tiles
 
-    /** Why the restricted-square tool for `owner` cannot be used on (x, y), or "" if it can. */
-    const restrictProblem = (owner, x, y) => (liftsRestriction(owner, x, y) ? "" : restrictionProblem(owner, x, y));
+    /** Whether clicking (x, y) with the tool for this tile, as `owner`, would remove a tile. */
+    function liftsTile(name, owner, x, y) {
+      return tileAt(x, y) === name && (!tileType(name).one_player || reservedFor(spaceIn(setup.spaces, x, y)) === owner);
+    }
+
+    function tileObstacle(name, owner, x, y) {
+      const missing = missingPieces(tileType(name)).find((kind) => !inCatalogue("pieces", kind));
+      if (missing) return `This tile turns pieces into a ${missing.replaceAll("_", " ")}, which is not on this board or in your library.`;
+      return ownersObstacle(tileType(name).one_player ? [owner] : setup.players, x, y);
+    }
+
+    /** Why the tool for this tile cannot be used on (x, y), or "" if it can. */
+    function tileProblem(name, owner, x, y) {
+      if (liftsTile(name, owner, x, y)) return "";
+      const error = tileObstacle(name, owner, x, y);
+      if (error || !symmetric()) return error;
+      const other = oppositeSquare(x, y);
+      if (sameSquare(other, { x, y })) {
+        return tileType(name).one_player ? "The centre square has no opposite, so it cannot be a tile of one side symmetrically." : "";
+      }
+      const otherError = tileObstacle(name, otherPlayer(owner), other.x, other.y);
+      return otherError && `The opposite square cannot be this tile. ${otherError}`;
+    }
 
     /**
-     * Restrict square (x, y) to `owner`, or lift the restriction if it already is one.
-     * With symmetric editing, the opposite square is restricted to (or freed from) the opponent.
+     * Make square (x, y) this tile, or an ordinary square if it already is one. A tile for one player
+     * becomes `owner`'s. With symmetric editing, the opposite square becomes the opponent's.
      */
-    function restrict(owner, x, y) {
+    function placeTile(name, owner, x, y) {
       const next = clone(setup);
       const other = oppositeSquare(x, y);
-      if (liftsRestriction(owner, x, y)) {
-        setOwners(next.spaces, x, y, null);
+      const centre = sameSquare(other, { x, y });
+      const oneSided = tileType(name).one_player;
+      const lift = (square) => {
+        if (oneSided) setOwners(next.spaces, square.x, square.y, null);
+        setTile(next.spaces, square.x, square.y, null);
+      };
+      const place = (square, side) => {
+        setTile(next.spaces, square.x, square.y, name);
+        setOwners(next.spaces, square.x, square.y, oneSided ? [side] : null);
+      };
+      if (liftsTile(name, owner, x, y)) {
+        lift({ x, y });
         let note = "";
-        if (symmetric()) {
-          const paired = (other.x !== x || other.y !== y)
-            && reservedFor(spaceIn(setup.spaces, other.x, other.y)) === otherPlayer(owner);
-          if (paired) setOwners(next.spaces, other.x, other.y, null);
+        if (symmetric() && !centre) {
+          if (liftsTile(name, otherPlayer(owner), other.x, other.y)) lift(other);
           else note = UNPAIRED_SQUARE;
         }
         commit(next);
         return { changed: true, note };
       }
-      const error = restrictionProblem(owner, x, y);
+      const error = tileProblem(name, owner, x, y);
       if (error) return { error };
-      setOwners(next.spaces, x, y, [owner]);
-      if (symmetric()) setOwners(next.spaces, other.x, other.y, [otherPlayer(owner)]);
+      const note = Object.hasOwn(next.tile_types ?? {}, name) ? "" : putTileType(next, tilePart(name));
+      place({ x, y }, owner);
+      if (symmetric() && !centre) place(other, otherPlayer(owner));
+      commit(next);
+      return { changed: true, note };
+    }
+
+    const countTiles = (name) => setup.spaces.filter((space) => space.tile === name).length;
+
+    // -------------------------------------------------------- piece and tile types
+
+    function putPieceType(next, name, { definition, royal }) {
+      next.piece_types[name] = clone(definition);
+      next.royal_piece_types = next.royal_piece_types.filter((kind) => kind !== name);
+      if (royal) next.royal_piece_types.push(name);
+    }
+
+    /** The piece types a tile turns pieces into that the board does not have. */
+    function missingPieces(definition) {
+      return CreatorModel.neededPieces(definition).filter((kind) => !Object.hasOwn(setup.piece_types, kind));
+    }
+
+    /** Returns a note about the pieces that had to come along from the catalogue. */
+    function putTileType(next, { name, definition }) {
+      const added = missingPieces(definition).map((kind) => inCatalogue("pieces", kind)).filter(Boolean);
+      for (const piece of added) putPieceType(next, piece.name, piece);
+      next.tile_types = { ...next.tile_types, [name]: clone(definition) };
+      const names = added.map((piece) => piece.name.replaceAll("_", " ")).join(" and ");
+      return names && `Also added the ${names}, which this tile turns pieces into.`;
+    }
+
+    /** Add a piece type to the board, or replace its rules. `part` is from the library: {name, definition, royal}. */
+    function includePiece(part) {
+      const next = clone(setup);
+      putPieceType(next, part.name, part);
       commit(next);
       return { changed: true };
     }
 
-    /** The opposite square restricted to the opponent, which symmetric editing moves along with (x, y). */
-    function restrictionPartner(x, y) {
-      const owner = reservedFor(spaceIn(setup.spaces, x, y));
-      if (!symmetric() || !owner) return null;
-      const other = oppositeSquare(x, y);
-      if (other.x === x && other.y === y) return null;
-      return reservedFor(spaceIn(setup.spaces, other.x, other.y)) === otherPlayer(owner) ? other : null;
+    /**
+     * Add a tile type to the board, or replace its rules. If tiles on the board change from open to everyone
+     * to one player's, each goes to whoever stands on it, else opposite its pair, else to `owner`.
+     */
+    function includeTile(part, owner) {
+      const next = clone(setup);
+      const note = putTileType(next, part);
+      for (const space of next.spaces.filter((item) => item.tile === part.name)) {
+        if (!part.definition.one_player) {
+          delete space.allowed_owners;
+        } else if (!reservedFor(space)) {
+          const other = oppositeSquare(space.x, space.y);
+          const mate = spaceIn(next.spaces, other.x, other.y);
+          const mateOwner = canMirror() && mate !== space && mate?.tile === part.name ? reservedFor(mate) : null;
+          space.allowed_owners = [pieceAt(space.x, space.y)?.owner ?? (mateOwner ? otherPlayer(mateOwner) : owner)];
+        }
+      }
+      commit(next);
+      return { changed: true, note };
+    }
+
+    /** Why a piece type cannot be taken off the board's list, or "" if it can. */
+    function excludePieceProblem(name) {
+      if (setup.pieces.some((piece) => piece.kind === name)) return "It is on the board.";
+      const user = Object.entries(setup.tile_types ?? {}).find(([, tile]) =>
+        (tile.functions ?? []).some((item) => item.do.some((effect) => effect.into === name)));
+      return user ? `The ${user[0].replaceAll("_", " ")} tile turns pieces into it.` : "";
+    }
+
+    function excludePiece(name) {
+      const error = excludePieceProblem(name);
+      if (error) return { error };
+      const next = clone(setup);
+      delete next.piece_types[name];
+      next.royal_piece_types = next.royal_piece_types.filter((kind) => kind !== name);
+      commit(next);
+      return { changed: true };
+    }
+
+    function excludeTile(name) {
+      if (countTiles(name)) return { error: "It is on the board." };
+      const next = clone(setup);
+      delete next.tile_types[name];
+      if (!Object.keys(next.tile_types).length) delete next.tile_types;
+      commit(next);
+      return { changed: true };
     }
 
     const ownersAt = (square) => spaceIn(setup.spaces, square.x, square.y)?.allowed_owners ?? null;
@@ -356,9 +513,9 @@ const EditorModel = (() => {
       return swaps;
     }
 
-    /** Why the restriction on (x, y) cannot move to, or swap with, (toX, toY), or "" if it can. */
+    /** Why the restriction or tile on (x, y) cannot move to, or swap with, (toX, toY), or "" if it can. */
     function moveRestrictionProblem(x, y, toX, toY) {
-      if (!reservedFor(spaceIn(setup.spaces, x, y))) return `Square (${x}, ${y}) is not restricted to one side.`;
+      if (!isMovable(spaceIn(setup.spaces, x, y))) return `Square (${x}, ${y}) is not a tile.`;
       if (x === toX && y === toY) return "";
       if (toX < 0 || toY < 0 || toX >= setup.width || toY >= setup.height) return "That is off the board.";
       const swaps = restrictionSwaps(x, y, toX, toY);
@@ -369,7 +526,7 @@ const EditorModel = (() => {
         const prefix = index ? "The opposite square cannot move there. " : "";
         // Each square takes the other's restriction; pieces stay where they are.
         for (const [here, there] of [[to, from], [from, to]]) {
-          const owners = ownersAt(there);
+          const owners = ownersAt(there) ?? (tileAt(there.x, there.y) ? setup.players : null);
           const error = owners && ownersObstacle(owners, here.x, here.y);
           if (error) return prefix + error;
         }
@@ -378,7 +535,7 @@ const EditorModel = (() => {
     }
 
     /**
-     * Move the restriction on (x, y) to (toX, toY), or swap it with the restriction there.
+     * Move the restriction or tile on (x, y) to (toX, toY), or swap it with the one there.
      * Pieces stay where they are. With symmetric editing, the opposite squares change to match.
      */
     function moveRestriction(x, y, toX, toY) {
@@ -392,6 +549,9 @@ const EditorModel = (() => {
         const [fromOwners, toOwners] = [ownersAt(from), ownersAt(to)];
         setOwners(next.spaces, from.x, from.y, toOwners);
         setOwners(next.spaces, to.x, to.y, fromOwners);
+        const [fromTile, toTile] = [tileAt(from.x, from.y), tileAt(to.x, to.y)];
+        setTile(next.spaces, from.x, from.y, toTile);
+        setTile(next.spaces, to.x, to.y, fromTile);
       }
       commit(next);
       return { changed: true, note };
@@ -419,7 +579,7 @@ const EditorModel = (() => {
 
     /**
      * Whether the special spaces allow a symmetric game: `restricted` for who may enter them,
-     * `other` for everything else (blocked squares and beam routes).
+     * `tiles` for which tiles they are, `other` for everything else (blocked squares and beam routes).
      */
     function spacesMatch() {
       const owners = (space, flip) => {
@@ -440,7 +600,7 @@ const EditorModel = (() => {
         const other = oppositeSquare(space.x, space.y);
         return describe(space, false) === describe(spaceIn(setup.spaces, other.x, other.y), true);
       });
-      return { restricted: matches(owners), other: matches(rest) };
+      return { restricted: matches(owners), tiles: matches((space) => space?.tile ?? null), other: matches(rest) };
     }
 
     /** The players that have restricted squares. */
@@ -448,7 +608,8 @@ const EditorModel = (() => {
 
     /**
      * Replace the opponent's pieces and restricted squares with the rotated copy of `owner`'s.
-     * Other special spaces, and squares open to both players, are left as they are.
+     * A restricted square that is a tile is copied with it. Other special spaces, and squares
+     * and tiles open to both players, are left as they are unless a copy replaces them.
      */
     function mirrorFrom(owner) {
       const opponent = otherPlayer(owner);
@@ -466,14 +627,20 @@ const EditorModel = (() => {
         if (target?.blocks_movement) {
           return { error: `Cannot copy the ${owner} square at ${where}: its opposite square is blocked.` };
         }
-        images.set(`${other.x},${other.y}`, other);
+        images.set(`${other.x},${other.y}`, { ...other, tile: space.tile ?? null });
       }
       // Changed in place, so copying an already symmetric board leaves it exactly as it was.
       const spaces = clone(setup.spaces);
       for (const space of setup.spaces) {
-        if (reservedFor(space) === opponent && !images.has(`${space.x},${space.y}`)) setOwners(spaces, space.x, space.y, null);
+        if (reservedFor(space) === opponent && !images.has(`${space.x},${space.y}`)) {
+          setOwners(spaces, space.x, space.y, null);
+          setTile(spaces, space.x, space.y, null);
+        }
       }
-      for (const { x, y } of images.values()) setOwners(spaces, x, y, [opponent]);
+      for (const { x, y, tile } of images.values()) {
+        setOwners(spaces, x, y, [opponent]);
+        setTile(spaces, x, y, tile);
+      }
       const kept = setup.pieces.filter((piece) => piece.owner === owner);
       const replaced = setup.pieces.filter((piece) => piece.owner === opponent).map((piece) => piece.id);
       for (const piece of kept) {
@@ -492,6 +659,18 @@ const EditorModel = (() => {
       // Lasers fire in list order, so list the first player's pieces first whichever side was copied.
       const pieces = owner === setup.players[0] ? [...kept, ...copies] : [...copies, ...kept];
       commit({ ...clone(setup), pieces: clone(pieces), spaces });
+      return { changed: true };
+    }
+
+    /** Whether the game is drawn once nothing on the board can decide it any more. On unless the setup says otherwise. */
+    const materialDraw = () => setup.insufficient_material_draw !== false;
+
+    function setMaterialDraw(enabled) {
+      if (enabled === materialDraw()) return {};
+      const next = clone(setup);
+      if (enabled) delete next.insufficient_material_draw;
+      else next.insufficient_material_draw = false;
+      commit(next);
       return { changed: true };
     }
 
@@ -529,6 +708,7 @@ const EditorModel = (() => {
     return {
       get setup() { return setup; },
       get source() { return source; },
+      set catalogue(value) { catalogue = value; },
       get canUndo() { return past.length > 0; },
       get canRedo() { return future.length > 0; },
       get symmetryWanted() { return symmetryWanted; },
@@ -539,11 +719,13 @@ const EditorModel = (() => {
       redo: () => travel(future, past),
       find, pieceAt, oppositeSquare, partner, addProblem, moveProblem, turned,
       add, move, rotate, remove, clear, load, unmatched, spacesMatch, mirrorFrom,
-      restrict, restrictProblem, liftsRestriction, reservingPlayers,
+      materialDraw, setMaterialDraw, reservingPlayers, pieceType, tileType,
       restrictionPartner, moveRestriction, moveRestrictionProblem, swap, swapProblem, swapPairs,
+      placeTile, tileProblem, liftsTile, countTiles,
+      includePiece, includeTile, excludePiece, excludePieceProblem, excludeTile,
       renameSource, forgetSource,
     };
   }
 
-  return { create, normalize, reservedFor };
+  return { create, normalize, reservedFor, isMovable };
 })();

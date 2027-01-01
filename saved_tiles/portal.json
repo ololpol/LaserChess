@@ -1,0 +1,20 @@
+{
+  "description": "Sends a piece on to the next portal.",
+  "definition": {
+    "one_player": false,
+    "functions": [
+      {
+        "on": "enter",
+        "if": {},
+        "do": [
+          {
+            "effect": "move",
+            "to": "next_tile"
+          }
+        ]
+      }
+    ],
+    "symbol": "\u25ce",
+    "color": "#8a4fbf"
+  }
+}

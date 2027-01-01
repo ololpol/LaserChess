@@ -71,6 +71,7 @@ const Panels = (() => {
       const marker = element("span", `player-marker ${PieceArt.color(players, entry.player).name}`);
       marker.title = entry.player;
       const body = element("div", "log-body", element("div", "log-action", `${entry.player}: ${actionText(entry)}`));
+      for (const event of entry.tiles ?? []) body.append(element("div", "log-tile", `◈ ${Tiles.eventText(event)}`));
       for (const piece of entry.destroyed) {
         body.append(element("div", "log-destroyed", `✕ ${pieceName(piece)} destroyed at ${square(piece)}`));
       }

@@ -9,8 +9,10 @@
     <link rel="stylesheet" href="/editor.css">
     <script src="/account.js" defer></script>
     <script src="/pieces.js" defer></script>
+    <script src="/tiles.js" defer></script>
     <script src="/panels.js" defer></script>
     <script src="/setup-form.js" defer></script>
+    <script src="/creator-model.js" defer></script>
     <script src="/editor-model.js" defer></script>
     <script src="/board-library.js" defer></script>
     <script src="/editor.js" defer></script>
@@ -22,7 +24,7 @@
           <span class="brand-mark" aria-hidden="true">⌁</span>
           <span>LASER<span class="brand-light">CHESS</span></span>
         </a>
-        <a class="button button-outline back-link" href="/">← Back to games</a>
+        <span><a class="button button-outline back-link" href="/creator">Create pieces &amp; tiles</a> <a class="button button-outline back-link" href="/">← Back to games</a></span>
       </header>
 
       <section class="editor-bar" aria-label="Board setup">
@@ -85,13 +87,12 @@
             <div class="panel-label">ADD A PIECE</div>
             <div id="palette-owners" class="palette-owners" role="group" aria-label="Side to add pieces and squares for"></div>
             <div id="palette" class="palette"></div>
-            <p class="muted">Drag a piece onto the board, or click it and then click squares.</p>
-            <div class="panel-label square-tool-label">RESTRICTED SQUARES</div>
-            <div class="square-tool-row">
-              <button id="square-tool" class="button button-action" type="button" aria-pressed="false">Restrict squares</button>
-              <span id="square-count" class="palette-count"></span>
-            </div>
-            <p class="muted">Only the chosen side's pieces may enter its restricted squares; beams pass through them. Click the button, then click squares to restrict them, or click a restricted square to open it again. You can also drag the button onto a square, and drag restricted squares to move them.</p>
+            <p class="muted">Drag a piece onto the board, or click it and then click squares. Ones with a dashed border are in your library, and join this board when you place them.</p>
+            <ul id="piece-library" class="part-list"></ul>
+            <div class="panel-label tiles-label">TILES</div>
+            <div id="tile-palette" class="palette"></div>
+            <div id="tile-help" class="muted tile-help"></div>
+            <ul id="tile-library" class="part-list"></ul>
           </section>
 
           <section class="panel">
@@ -107,6 +108,12 @@
               <button id="remove" class="button button-action remove-piece" type="button">Remove piece</button>
             </div>
             <div id="inspector" class="inspector" hidden></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-label">DRAW RULES</div>
+            <label class="rule-toggle"><input id="material-draw" type="checkbox"> Draw by insufficient material</label>
+            <p class="muted">Ends the game once no piece can fire and no tile can win, destroy a piece or make one that fires. Turn it off if your board can be decided some other way, such as a tile that changes a king. Repetition and the move limit still draw the game.</p>
           </section>
 
           <section class="panel" aria-live="polite">

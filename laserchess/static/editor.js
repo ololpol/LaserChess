@@ -22,14 +22,17 @@
     redo: byId("redo"),
     clear: byId("clear"),
     showBeams: byId("show-beams"),
+    materialDraw: byId("material-draw"),
     hint: byId("editor-hint"),
     stage: byId("board-stage"),
     board: byId("board"),
     overlay: byId("board-overlay"),
     owners: byId("palette-owners"),
     palette: byId("palette"),
-    squareTool: byId("square-tool"),
-    squareCount: byId("square-count"),
+    pieceLibrary: byId("piece-library"),
+    tilePalette: byId("tile-palette"),
+    tileHelp: byId("tile-help"),
+    tileLibrary: byId("tile-library"),
     selectedName: byId("selected-name"),
     pieceTools: byId("piece-tools"),
     turnLeft: byId("turn-left"),
@@ -63,7 +66,8 @@
     defaultName: null,
     owner: null, // the side the palette adds pieces for
     brush: null, // {kind, orientation} while placing pieces
-    squareTool: false, // whether clicks restrict squares to `owner`
+    tileTool: null, // the tile that clicks place or remove
+    parts: { pieces: [], tiles: [] }, // the library of custom pieces and tiles
     selectedId: null,
     message: null, // {text, tone} in place of the hint
     loadedRevisions: Object.create(null), // the version of each saved board that these edits started from
@@ -111,7 +115,11 @@
 
   /** The setup in the form PieceArt draws: with the engine's defaults filled in. */
   function artContext() {
-    const { players, piece_types: types, royal_piece_types: royals } = model.setup;
+    const { players } = model.setup;
+    // With the library's pieces the board lacks, so those can be looked at and dragged too.
+    const extra = state.parts.pieces.filter((part) => !Object.hasOwn(model.setup.piece_types, part.name));
+    const types = { ...model.setup.piece_types, ...Object.fromEntries(extra.map((part) => [part.name, part.definition])) };
+    const royals = [...model.setup.royal_piece_types, ...extra.filter((part) => part.royal).map((part) => part.name)];
     // As in the engine, a laser's front (the face it fires from) is protected unless the type says otherwise.
     const hits = (type) => type.destroy_on_hit ?? (type.fire ? [true, true, false, true] : true);
     const resolved = Object.entries(types).map(([name, type]) => [name, { ...type, destroy_on_hit: hits(type) }]);
@@ -160,11 +168,17 @@
     renderOverlay();
   }
 
+  /** Stop placing a type that neither the board nor the library has any more. */
+  function dropUnknownTools() {
+    if (state.brush && !model.pieceType(state.brush.kind)) state.brush = null;
+    if (state.tileTool && !model.tileType(state.tileTool)) state.tileTool = null;
+  }
+
   /** Call after every change to the setup. */
   function boardChanged() {
-    const { players, piece_types: types, pieces } = model.setup;
+    const { players, pieces } = model.setup;
     if (!players.includes(state.owner)) state.owner = players[0];
-    if (state.brush && !Object.hasOwn(types, state.brush.kind)) state.brush = null;
+    dropUnknownTools();
     if (!pieces.some((piece) => piece.id === state.selectedId)) state.selectedId = null;
     saveDraft();
     checkBoard();
@@ -184,17 +198,19 @@
 
   // ------------------------------------------------------------------ editing
 
+  /** Choose what clicks do: at most one of a selected piece, a piece to place, or a tile to place. */
+  function useTool({ selectedId = null, brush = null, tileTool = null } = {}) {
+    Object.assign(state, { selectedId, brush, tileTool, message: null });
+  }
+
   function select(id) {
-    state.selectedId = id;
-    state.brush = null;
-    state.squareTool = false;
-    state.message = null;
+    useTool({ selectedId: id });
     render();
   }
 
   function clickSquare(x, y) {
-    if (state.squareTool) {
-      applyEdit(model.restrict(state.owner, x, y));
+    if (state.tileTool) {
+      applyEdit(model.placeTile(state.tileTool, state.owner, x, y));
       return;
     }
     const piece = model.pieceAt(x, y);
@@ -230,10 +246,7 @@
     const entry = namedSetup(name);
     state.loadedRevisions[name] = entry.revision;
     model.load(entry.setup, name);
-    state.selectedId = null;
-    state.brush = null;
-    state.squareTool = false;
-    state.message = null;
+    useTool();
     state.jsonEdited = false;
     showText(elements.jsonError, "");
     boardChanged();
@@ -273,10 +286,11 @@
   // ---------------------------------------------------------------- rendering
 
   function renderHint() {
-    let text = "Drag pieces or restricted squares to move them, or onto another to swap. Click a piece to turn or remove it.";
-    if (state.squareTool) {
-      text = `Click squares to make them ${state.owner}-only, or click a ${state.owner}-only square to open it again. `
-        + "Drag a restricted square to move it, even from under a piece. Esc when done.";
+    let text = "Drag pieces or tiles to move them, or onto another to swap. Click a piece to turn or remove it.";
+    if (state.tileTool) {
+      const name = Panels.kindName(state.tileTool);
+      const side = model.tileType(state.tileTool).one_player ? `${state.owner} ` : "";
+      text = `Click squares to make them ${side}${name} tiles, or click one to remove it. Drag a tile to move it, even from under a piece. Esc when done.`;
       if (model.symmetric) text += " The opposite square is done for the other side.";
     } else if (state.brush) {
       text = `Click empty squares to place a ${state.owner} ${Panels.kindName(state.brush.kind)}. Esc when done.`;
@@ -306,7 +320,8 @@
     elements.board.setAttribute("aria-rowcount", String(height));
     elements.board.setAttribute("aria-colcount", String(width));
     elements.board.classList.toggle("can-place", Boolean(state.brush));
-    elements.board.classList.toggle("can-mark", state.squareTool);
+    const marking = Boolean(state.tileTool);
+    elements.board.classList.toggle("can-mark", marking);
     const occupants = new Map(model.setup.pieces.map((piece) => [`${piece.x},${piece.y}`, piece]));
     const spaceAt = new Map(spaces.map((space) => [`${space.x},${space.y}`, space]));
     const selected = state.selectedId === null ? null : model.find(state.selectedId);
@@ -321,15 +336,21 @@
         cell.setAttribute("role", "gridcell");
         const restriction = space?.allowed_owners ? `, only ${space.allowed_owners.join(" or ")} may enter` : "";
         const content = piece ? `, ${Panels.pieceName(piece)}` : space?.blocks_movement ? ", blocked" : "";
-        cell.setAttribute("aria-label", `Square ${x}, ${y}${content}${restriction}`);
+        cell.setAttribute("aria-label", `Square ${x}, ${y}${content}${space?.tile ? `, ${Panels.kindName(space.tile)} tile` : ""}${restriction}`);
         if (space) cell.classList.add("special");
+        if (space?.tile) {
+          const tile = model.setup.tile_types[space.tile];
+          Tiles.paint(cell, space.tile, tile);
+          cell.title = [`${Panels.kindName(space.tile)} tile`, ...Tiles.describe(tile, model.setup.players, space.allowed_owners?.[0])].join("\n");
+        }
         if (space?.blocks_movement) cell.classList.add("blocked");
-        // A restricted square is dragged if no piece is on it, or first of all while restricting squares.
-        const reserved = EditorModel.reservedFor(space);
-        const dragsSquare = Boolean(reserved) && (!piece || state.squareTool);
+        // A tile is dragged if no piece is on it, or first of all while placing tiles.
+        const dragsSquare = EditorModel.isMovable(space) && (!piece || marking);
         if (dragsSquare) {
           cell.classList.add("movable-square");
-          cell.addEventListener("pointerdown", (event) => beginDrag(event, { restriction: { owner: reserved, x, y }, source: cell }));
+          cell.addEventListener("pointerdown", (event) => beginDrag(event, {
+            restriction: { owner: EditorModel.reservedFor(space), tile: space.tile, x, y }, source: cell,
+          }));
         }
         if (piece) {
           cell.classList.add("has-piece");
@@ -340,8 +361,8 @@
         } else if (state.brush && model.addProblem(state.owner, x, y)) {
           cell.classList.add("unavailable");
         }
-        if (state.squareTool && model.restrictProblem(state.owner, x, y)) cell.classList.add("unavailable");
-        const pairs = model.symmetric && !cell.classList.contains("unavailable") && (state.squareTool || (state.brush && !piece));
+        if (marking && model.tileProblem(state.tileTool, state.owner, x, y)) cell.classList.add("unavailable");
+        const pairs = model.symmetric && !cell.classList.contains("unavailable") && (marking || (state.brush && !piece));
         if (pairs) {
           // Show where the second piece of the pair, or the paired square, would be.
           const other = model.oppositeSquare(x, y);
@@ -392,36 +413,103 @@
     });
     replaceKeepingFocus(elements.owners, owners);
 
-    const items = Object.keys(types).map((kind) => {
+    const unplaced = state.parts.pieces.map((part) => part.name).filter((name) => !Object.hasOwn(types, name));
+    const items = [...Object.keys(types), ...unplaced].map((kind) => {
       const active = state.brush?.kind === kind;
       const sample = { kind, owner: state.owner, orientation: active ? state.brush.orientation : 0 };
       const count = pieces.filter((piece) => piece.kind === kind && piece.owner === state.owner).length;
       const button = Panels.element(
         "button",
-        "palette-piece",
+        `palette-piece${unplaced.includes(kind) ? " from-library" : ""}`,
         PieceArt.icon(sample, art, "palette-icon"),
         Panels.element("span", "palette-name", Panels.kindName(kind)),
-        Panels.element("span", "palette-count", `${count} on board`),
+        Panels.element("span", "palette-count", unplaced.includes(kind) ? "library" : `${count} on board`),
       );
       button.type = "button";
       button.setAttribute("aria-pressed", String(active));
       button.addEventListener("click", (event) => {
         if (state.suppressClick && event.detail !== 0) return;
-        state.brush = active ? null : { kind, orientation: 0 };
-        state.squareTool = false;
-        state.selectedId = null;
-        state.message = null;
+        useTool({ brush: active ? null : { kind, orientation: 0 } });
         render();
       });
       button.addEventListener("pointerdown", (event) => beginDrag(event, { piece: sample, source: button }));
       return button;
     });
     replaceKeepingFocus(elements.palette, items);
+    renderTilePalette();
+    renderLibraryNotes();
+  }
 
-    elements.squareTool.textContent = `Restrict squares to ${state.owner}`;
-    elements.squareTool.setAttribute("aria-pressed", String(state.squareTool));
-    const squares = model.setup.spaces.filter((space) => EditorModel.reservedFor(space) === state.owner).length;
-    elements.squareCount.textContent = `${squares} on board`;
+  function renderTilePalette() {
+    const types = model.setup.tile_types ?? {};
+    const builtIn = Tiles.BUILT_IN.map((part) => part.name);
+    const library = state.parts.tiles.map((part) => part.name);
+    // The built-in tiles come first, whether or not the board has any yet.
+    const names = [...new Set([...builtIn, ...Object.keys(types), ...library])];
+    const items = names.map((name) => {
+      const active = state.tileTool === name;
+      const tile = model.tileType(name);
+      const unplaced = !Object.hasOwn(types, name) && !builtIn.includes(name);
+      const button = Panels.element(
+        "button", `palette-piece${unplaced ? " from-library" : ""}`, Tiles.icon(name, tile),
+        Panels.element("span", "palette-name", Panels.kindName(name)),
+        Panels.element("span", "palette-count", unplaced ? "library" : `${model.countTiles(name)} on board`),
+      );
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(active));
+      button.addEventListener("click", (event) => {
+        if (state.suppressClick && event.detail !== 0) return;
+        useTool({ tileTool: active ? null : name });
+        render();
+      });
+      button.addEventListener("pointerdown", (event) => beginDrag(event, {
+        restriction: { owner: tile.one_player ? state.owner : null, tile: name }, source: button,
+      }));
+      return button;
+    });
+    replaceKeepingFocus(elements.tilePalette, items);
+    const lines = state.tileTool
+      ? Tiles.describe(model.tileType(state.tileTool), model.setup.players)
+      : ["Drag a tile onto the board, or click it to read what it does and then click squares. A tile for one player goes to the side chosen above."];
+    elements.tileHelp.replaceChildren(...lines.map((line) => Panels.element("p", "", line)));
+  }
+
+  /**
+   * Offer to add the library type being looked at without placing it, to update types that have
+   * changed in the library, and to drop custom ones this board does not use.
+   */
+  function renderLibraryNotes() {
+    const { setup } = model;
+    const row = (text, label, act) => {
+      const button = Panels.element("button", "button button-action", label);
+      button.type = "button";
+      button.addEventListener("click", act);
+      return Panels.element("li", "", Panels.element("span", "", text), button);
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const offer = (part, add) => row(`${Panels.kindName(part.name)} is not part of this board. Placing it adds it.`, "Add to board", () => applyEdit(add(part)));
+    const offeredPiece = state.parts.pieces.find((part) => part.name === state.brush?.kind && !Object.hasOwn(setup.piece_types, part.name));
+    const offeredTile = state.parts.tiles.find((part) => part.name === state.tileTool && !Object.hasOwn(setup.tile_types ?? {}, part.name));
+    const includeTile = (part) => model.includeTile(part, state.owner);
+    const pieceRows = state.parts.pieces.filter((part) => Object.hasOwn(setup.piece_types, part.name)).flatMap((part) => {
+      const name = Panels.kindName(part.name);
+      const current = same(setup.piece_types[part.name], part.definition)
+        && setup.royal_piece_types.includes(part.name) === part.royal;
+      return [
+        ...(current ? [] : [row(`${name} differs from your library.`, "Update", () => applyEdit(model.includePiece(part)))]),
+        ...(model.excludePieceProblem(part.name) ? [] : [row(`${name} is not used.`, "Remove", () => applyEdit(model.excludePiece(part.name)))]),
+      ];
+    });
+    const tileTypes = setup.tile_types ?? {};
+    const tileRows = [
+      ...state.parts.tiles
+        .filter((part) => Object.hasOwn(tileTypes, part.name) && !same(tileTypes[part.name], part.definition))
+        .map((part) => row(`${Panels.kindName(part.name)} differs from your library.`, "Update", () => applyEdit(includeTile(part)))),
+      ...Object.keys(tileTypes).filter((name) => !model.countTiles(name))
+        .map((name) => row(`${Panels.kindName(name)} is not used.`, "Remove", () => applyEdit(model.excludeTile(name)))),
+    ];
+    elements.pieceLibrary.replaceChildren(...(offeredPiece ? [offer(offeredPiece, model.includePiece)] : []), ...pieceRows);
+    elements.tileLibrary.replaceChildren(...(offeredTile ? [offer(offeredTile, includeTile)] : []), ...tileRows);
   }
 
   function renderSelection(art) {
@@ -492,7 +580,7 @@
     const spaces = model.spacesMatch();
     const faults = [];
     if (unmatched) faults.push(`${unmatched} piece${unmatched === 1 ? " has" : "s have"} no exact match. Only matched pieces are edited as pairs.`);
-    if (!spaces.restricted) faults.push("The restricted squares are not symmetric.");
+    if (!spaces.restricted || !spaces.tiles) faults.push("The tiles are not symmetric.");
     if (!spaces.other) faults.push("The blocked or beam-turning squares are not symmetric; change them in the setup JSON.");
     elements.symmetryStatus.textContent = faults.join(" ") || "The board is symmetric.";
     elements.symmetryStatus.className = `check-summary ${faults.length ? "warn" : "ok"}`;
@@ -505,7 +593,7 @@
       const other = players.find((name) => name !== player);
       const button = Panels.element("button", "button button-action", `Copy ${player} to ${other}`);
       button.type = "button";
-      button.title = `Replace all of ${other}'s pieces and restricted squares with ${player}'s, rotated 180° (can be undone)`;
+      button.title = `Replace all of ${other}'s pieces and one-player tiles with ${player}'s, rotated 180° (can be undone)`;
       button.addEventListener("click", () => applyEdit(model.mirrorFrom(player)));
       return button;
     });
@@ -542,6 +630,7 @@
     renderSource();
     renderSymmetry();
     renderHint();
+    elements.materialDraw.checked = model.materialDraw();
     elements.undo.disabled = !model.canUndo;
     elements.redo.disabled = !model.canRedo;
     elements.clear.disabled = !model.setup.pieces.length;
@@ -553,7 +642,7 @@
 
   // Pointer events rather than HTML drag and drop, which does not work with touch.
   // A drag carries a piece from the board (`id` and `piece`) or the palette (`piece`), or a
-  // restriction from the board (`restriction` with `owner`, `x`, `y`) or the palette (`owner` only).
+  // tile from the board (`restriction` with `tile`, `owner`, `x`, `y`) or the palette (without a square).
   function beginDrag(event, item) {
     state.suppressClick = false;
     if (event.button !== 0 || !event.isPrimary || state.drag) return;
@@ -578,7 +667,7 @@
       elements.dragGhost.style.width = size;
       elements.dragGhost.style.height = size;
       elements.dragGhost.replaceChildren(drag.restriction
-        ? Panels.element("div", "square-ghost", restrictionTag([drag.restriction.owner]))
+        ? squareGhost(drag.restriction)
         : PieceArt.icon(drag.piece, artContext(), "ghost-icon"));
       elements.dragGhost.hidden = false;
       if (drag.id !== undefined) drag.source.classList.add("drag-source");
@@ -598,6 +687,13 @@
     for (const cell of drag.marked) cell.classList.add(blocked ? "drop-bad" : "drop-ok");
   }
 
+  function squareGhost({ owner, tile }) {
+    const ghost = Panels.element("div", "square-ghost");
+    if (tile) Tiles.paint(ghost, tile, model.tileType(tile));
+    if (owner) ghost.append(restrictionTag([owner]));
+    return ghost;
+  }
+
   /** The other piece a board piece being dragged would swap places with on `square`, if any. */
   function swapTarget(drag, { x, y }) {
     if (drag.id === undefined) return null;
@@ -605,15 +701,15 @@
     return target && target.id !== drag.id ? target : null;
   }
 
-  // A piece dropped on another piece, or a restricted square dropped on another restricted
-  // square, trades places with it. Palette items can only go on free squares.
+  // A piece dropped on another piece, or a tile dropped on another
+  // tile, trades places with it. Palette items can only go on free squares.
 
   /** Why `drag` cannot be dropped on `square`, or "" if it can. */
   function dropProblem(drag, square) {
     const { x, y } = square;
     const { restriction } = drag;
     if (restriction?.x !== undefined) return model.moveRestrictionProblem(restriction.x, restriction.y, x, y);
-    if (restriction) return model.restrictProblem(restriction.owner, x, y);
+    if (restriction) return model.tileProblem(restriction.tile, state.owner, x, y);
     if (drag.id === undefined) return model.addProblem(drag.piece.owner, x, y);
     const target = swapTarget(drag, square);
     return target ? model.swapProblem(drag.id, target.id) : model.moveProblem(drag.id, x, y);
@@ -633,8 +729,8 @@
     const { x, y } = square;
     const { restriction } = drag;
     if (restriction?.x !== undefined) return model.moveRestriction(restriction.x, restriction.y, x, y);
-    // Dropping on a square that is already the side's changes nothing, unlike clicking it.
-    if (restriction) return model.liftsRestriction(restriction.owner, x, y) ? {} : model.restrict(restriction.owner, x, y);
+    // Dropping on a square that already is this tile changes nothing, unlike clicking it.
+    if (restriction) return model.liftsTile(restriction.tile, state.owner, x, y) ? {} : model.placeTile(restriction.tile, state.owner, x, y);
     const { kind, owner, orientation } = drag.piece;
     if (drag.id === undefined) return model.add(owner, kind, x, y, orientation);
     const target = swapTarget(drag, square);
@@ -775,6 +871,31 @@
     }
   }
 
+  /** The library of custom pieces and tiles; a server from before there was one has none. */
+  async function loadParts() {
+    try {
+      const { pieces, tiles, built_in_pieces: builtIn, built_in_royal: royal } = await request("/parts");
+      state.parts = { pieces, tiles };
+      const builtInPieces = Object.entries(builtIn).map(([name, definition]) => ({ name, definition, royal: royal.includes(name) }));
+      model.catalogue = { pieces: [...pieces, ...builtInPieces], tiles };
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
+  }
+
+  /** Pick up pieces and tiles made on the creator page in another tab. */
+  async function refreshParts() {
+    const before = JSON.stringify(state.parts);
+    try {
+      await loadParts();
+      if (JSON.stringify(state.parts) === before) return;
+      dropUnknownTools();
+      if (!state.drag) render();
+    } catch {
+      // Not urgent; the palette keeps what it had.
+    }
+  }
+
   /** Pick up boards saved or deleted in another tab. */
   async function refreshBoards() {
     const ticket = ++state.setupsRequest;
@@ -809,18 +930,9 @@
     elements.saveBoard.addEventListener("click", openSaveDialog);
     elements.deleteBoard.addEventListener("click", deleteBoard);
     window.addEventListener("focus", refreshBoards);
+    window.addEventListener("focus", refreshParts);
     elements.showBeams.addEventListener("change", renderOverlay);
-    elements.squareTool.addEventListener("pointerdown", (event) => {
-      beginDrag(event, { restriction: { owner: state.owner }, source: elements.squareTool });
-    });
-    elements.squareTool.addEventListener("click", (event) => {
-      if (state.suppressClick && event.detail !== 0) return;
-      state.squareTool = !state.squareTool;
-      state.brush = null;
-      state.selectedId = null;
-      state.message = null;
-      render();
-    });
+    elements.materialDraw.addEventListener("change", () => applyEdit(model.setMaterialDraw(elements.materialDraw.checked)));
     elements.turnLeft.addEventListener("click", () => turn(-1));
     elements.turnRight.addEventListener("click", () => turn(1));
     elements.remove.addEventListener("click", removeSelected);
@@ -851,7 +963,7 @@
     }
     library = BoardLibrary.create({ request, onSaved: boardSaved, onDeleted: boardDeleted });
     try {
-      const [engineData, setupData] = await Promise.all([request("/engines"), request("/setups")]);
+      const [engineData, setupData] = await Promise.all([request("/engines"), request("/setups"), loadParts()]);
       state.engines = engineData.saved;
       state.setups = setupData.setups;
       state.defaultName = setupData.default;

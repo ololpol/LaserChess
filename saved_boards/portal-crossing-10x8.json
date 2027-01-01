@@ -1,0 +1,448 @@
+{
+  "description": "Portals link the flanks, turntables spin whatever crosses the middle, and leaving your own safe house gives another turn. Each side has a prism. A sample of custom tiles and pieces; its balance is untested.",
+  "setup": {
+    "width": 10,
+    "height": 8,
+    "players": [
+      "red",
+      "blue"
+    ],
+    "piece_types": {
+      "king": {
+        "destroy_on_hit": true
+      },
+      "mirror": {
+        "rotate": true,
+        "ray_map": [
+          3,
+          2,
+          null,
+          null
+        ],
+        "destroy_on_hit": [
+          false,
+          false,
+          true,
+          true
+        ]
+      },
+      "laser": {
+        "moves": [],
+        "fire": true,
+        "rotate": true
+      },
+      "defender": {
+        "rotate": true,
+        "ray_map": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "destroy_on_hit": [
+          false,
+          true,
+          true,
+          true
+        ]
+      },
+      "double_mirror": {
+        "rotate": true,
+        "ray_map": [
+          1,
+          0,
+          3,
+          2
+        ],
+        "destroy_on_hit": false
+      },
+      "switch": {
+        "rotate": true,
+        "ray_map": [
+          1,
+          0,
+          3,
+          2
+        ],
+        "destroy_on_hit": false,
+        "swap": true
+      },
+      "splitter": {
+        "rotate": true,
+        "ray_map": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "destroy_on_hit": false
+      },
+      "prism": {
+        "moves": [
+          [
+            -1,
+            -1
+          ],
+          [
+            0,
+            -1
+          ],
+          [
+            1,
+            -1
+          ],
+          [
+            -1,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            -1,
+            1
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "rotate": true,
+        "destroy_on_hit": [
+          false,
+          false,
+          true,
+          false
+        ],
+        "ray_map": [
+          [
+            1,
+            3
+          ],
+          1,
+          null,
+          3
+        ],
+        "symbol": "P"
+      }
+    },
+    "royal_piece_types": [
+      "king"
+    ],
+    "pieces": [
+      {
+        "id": "red-laser",
+        "kind": "laser",
+        "owner": "red",
+        "x": 0,
+        "y": 7,
+        "orientation": 0
+      },
+      {
+        "id": "red-king",
+        "kind": "king",
+        "owner": "red",
+        "x": 7,
+        "y": 7,
+        "orientation": 0
+      },
+      {
+        "id": "red-defender-1",
+        "kind": "defender",
+        "owner": "red",
+        "x": 7,
+        "y": 6,
+        "orientation": 2
+      },
+      {
+        "id": "red-defender-2",
+        "kind": "defender",
+        "owner": "red",
+        "x": 6,
+        "y": 6,
+        "orientation": 2
+      },
+      {
+        "id": "red-mirror-1",
+        "kind": "mirror",
+        "owner": "red",
+        "x": 3,
+        "y": 7,
+        "orientation": 1
+      },
+      {
+        "id": "red-mirror-2",
+        "kind": "mirror",
+        "owner": "red",
+        "x": 8,
+        "y": 6,
+        "orientation": 0
+      },
+      {
+        "id": "red-double-mirror",
+        "kind": "double_mirror",
+        "owner": "red",
+        "x": 1,
+        "y": 6,
+        "orientation": 3
+      },
+      {
+        "id": "red-switch",
+        "kind": "switch",
+        "owner": "red",
+        "x": 5,
+        "y": 6,
+        "orientation": 1
+      },
+      {
+        "id": "red-splitter",
+        "kind": "splitter",
+        "owner": "red",
+        "x": 2,
+        "y": 6,
+        "orientation": 0
+      },
+      {
+        "id": "red-prism",
+        "kind": "prism",
+        "owner": "red",
+        "x": 4,
+        "y": 6,
+        "orientation": 0
+      },
+      {
+        "id": "blue-laser",
+        "kind": "laser",
+        "owner": "blue",
+        "x": 9,
+        "y": 0,
+        "orientation": 2
+      },
+      {
+        "id": "blue-king",
+        "kind": "king",
+        "owner": "blue",
+        "x": 2,
+        "y": 0,
+        "orientation": 2
+      },
+      {
+        "id": "blue-defender-1",
+        "kind": "defender",
+        "owner": "blue",
+        "x": 2,
+        "y": 1,
+        "orientation": 0
+      },
+      {
+        "id": "blue-defender-2",
+        "kind": "defender",
+        "owner": "blue",
+        "x": 3,
+        "y": 1,
+        "orientation": 0
+      },
+      {
+        "id": "blue-mirror-1",
+        "kind": "mirror",
+        "owner": "blue",
+        "x": 6,
+        "y": 0,
+        "orientation": 3
+      },
+      {
+        "id": "blue-mirror-2",
+        "kind": "mirror",
+        "owner": "blue",
+        "x": 1,
+        "y": 1,
+        "orientation": 2
+      },
+      {
+        "id": "blue-double-mirror",
+        "kind": "double_mirror",
+        "owner": "blue",
+        "x": 8,
+        "y": 1,
+        "orientation": 1
+      },
+      {
+        "id": "blue-switch",
+        "kind": "switch",
+        "owner": "blue",
+        "x": 4,
+        "y": 1,
+        "orientation": 3
+      },
+      {
+        "id": "blue-splitter",
+        "kind": "splitter",
+        "owner": "blue",
+        "x": 7,
+        "y": 1,
+        "orientation": 2
+      },
+      {
+        "id": "blue-prism",
+        "kind": "prism",
+        "owner": "blue",
+        "x": 5,
+        "y": 1,
+        "orientation": 2
+      }
+    ],
+    "tile_types": {
+      "portal": {
+        "one_player": false,
+        "functions": [
+          {
+            "on": "enter",
+            "if": {},
+            "do": [
+              {
+                "effect": "move",
+                "to": "next_tile"
+              }
+            ]
+          }
+        ],
+        "symbol": "\u25ce",
+        "color": "#8a4fbf"
+      },
+      "turntable": {
+        "one_player": false,
+        "functions": [
+          {
+            "on": "enter",
+            "if": {},
+            "do": [
+              {
+                "effect": "turn",
+                "by": 1
+              }
+            ]
+          },
+          {
+            "on": "leave",
+            "if": {},
+            "do": [
+              {
+                "effect": "turn",
+                "by": 1
+              }
+            ]
+          }
+        ],
+        "symbol": "\u21bb",
+        "color": "#c98a2e"
+      },
+      "safe_house": {
+        "one_player": true,
+        "functions": [
+          {
+            "on": "leave",
+            "if": {},
+            "do": [
+              {
+                "effect": "extra_turn"
+              }
+            ]
+          }
+        ],
+        "symbol": "\u2302",
+        "color": "#3d8b6b"
+      }
+    },
+    "spaces": [
+      {
+        "x": 1,
+        "y": 4,
+        "tile": "portal"
+      },
+      {
+        "x": 8,
+        "y": 3,
+        "tile": "portal"
+      },
+      {
+        "x": 8,
+        "y": 5,
+        "tile": "portal"
+      },
+      {
+        "x": 1,
+        "y": 2,
+        "tile": "portal"
+      },
+      {
+        "x": 3,
+        "y": 4,
+        "tile": "turntable"
+      },
+      {
+        "x": 6,
+        "y": 3,
+        "tile": "turntable"
+      },
+      {
+        "x": 6,
+        "y": 4,
+        "tile": "turntable"
+      },
+      {
+        "x": 3,
+        "y": 3,
+        "tile": "turntable"
+      },
+      {
+        "x": 5,
+        "y": 7,
+        "tile": "safe_house",
+        "allowed_owners": [
+          "red"
+        ]
+      },
+      {
+        "x": 4,
+        "y": 0,
+        "tile": "safe_house",
+        "allowed_owners": [
+          "blue"
+        ]
+      },
+      {
+        "x": 2,
+        "y": 5,
+        "tile": "safe_house",
+        "allowed_owners": [
+          "red"
+        ]
+      },
+      {
+        "x": 7,
+        "y": 2,
+        "tile": "safe_house",
+        "allowed_owners": [
+          "blue"
+        ]
+      }
+    ]
+  }
+}

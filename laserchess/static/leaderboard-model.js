@@ -8,6 +8,7 @@ const LeaderboardModel = (() => {
     repetition: "Repetition",
     "move-limit": "No capture limit",
     "insufficient-material": "Insufficient material",
+    "tile-win": "Won on a tile",
     "engine-error": "Engine error",
     "max-turns": "Turn limit",
     "no-actions": "No legal move",

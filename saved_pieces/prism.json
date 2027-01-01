@@ -1,0 +1,57 @@
+{
+  "description": "Splits a beam hitting its bottom to the left and right, and lets beams from the sides straight through. Its top is vulnerable.",
+  "definition": {
+    "moves": [
+      [
+        -1,
+        -1
+      ],
+      [
+        0,
+        -1
+      ],
+      [
+        1,
+        -1
+      ],
+      [
+        -1,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        -1,
+        1
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "rotate": true,
+    "destroy_on_hit": [
+      false,
+      false,
+      true,
+      false
+    ],
+    "ray_map": [
+      [
+        1,
+        3
+      ],
+      1,
+      null,
+      3
+    ],
+    "symbol": "P"
+  },
+  "royal": false
+}

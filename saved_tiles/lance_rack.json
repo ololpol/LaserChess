@@ -1,0 +1,20 @@
+{
+  "description": "Lances",
+  "definition": {
+    "one_player": false,
+    "functions": [
+      {
+        "on": "enter",
+        "if": {},
+        "do": [
+          {
+            "effect": "transform",
+            "into": "lancer"
+          }
+        ]
+      }
+    ],
+    "symbol": "LR",
+    "color": "#6d7a86"
+  }
+}

@@ -83,15 +83,30 @@ Select one of the current player's pieces to see its available actions; click a 
 - **Add** a piece by choosing a side, then dragging a piece type onto the board, or clicking it and then clicking squares.
 - **Move** a piece by dragging it, or by clicking it and then an empty square. Dropping it on another piece swaps the two, if each may stand on the other's square.
 - **Turn or remove** the selected piece with the buttons, or with `R` / `Shift+R` and `Delete`. Lasers skip directions that face off the board.
-- **Restrict squares** so only one side's pieces may enter them: choose the side, click **Restrict squares to …**, then click squares. Clicking one of that side's squares again opens it to everyone. The button can also be dragged onto a square. A square holding the other side's piece, or a blocked square, cannot be restricted. Restricted squares show the side's initial in its colour.
-- **Move a restricted square** by dragging it. Dragging a restricted square with a piece on it moves the piece instead, except while **Restrict squares** is on, when the square is moved and the piece stays. Dropping it on another restricted square swaps their owners; pieces stay where they are.
+- **Place tiles:** drag one from the palette, or click it to read what it does and then click squares. Clicking a square that already is that tile makes it ordinary again. A tile for one player goes to the side chosen above the palettes, and shows that side's initial in its colour. The built-in **restricted** tile does nothing except keep the other side's pieces out. A one-player tile cannot be placed on a blocked square or under the other side's piece.
+- **Move a tile** by dragging it. Dragging a tile with a piece on it moves the piece instead, except while placing tiles, when the tile is moved and the piece stays. Dropping it on another tile swaps the two; pieces stay where they are.
 - **Undo and redo** cover every edit, including loading another board and clearing it.
+- **Draw rules:** turn off **Draw by insufficient material** for a board with ways to win that the rule does not know about.
 - **Board check** uses the real engine. It blocks starting when the game could not be played (for example a missing king) and warns about likely mistakes, such as a laser that already hits something. The current laser paths are drawn on the board.
-- **Symmetric editing** (two-player boards) repeats every add, move, turn and removal for the opponent, rotated 180° about the middle of the board, as one undo step. A piece is paired with the opponent's piece of the same type on the opposite square; a piece without one is edited alone. Restricting, moving or swapping a square also does so for the opposite square. Swapping two pieces also swaps their partners if both have one. **Copy red to blue** (or the reverse) makes an uneven board symmetric: blue's pieces and restricted squares are replaced by red's, rotated. Blocked and beam-turning squares are left as they are.
+- **Symmetric editing** (two-player boards) repeats every add, move, turn and removal for the opponent, rotated 180° about the middle of the board, as one undo step. A piece is paired with the opponent's piece of the same type on the opposite square; a piece without one is edited alone. Placing, moving or swapping a tile also does so for the opposite square, as the opponent's if it is for one player. Swapping two pieces also swaps their partners if both have one. **Copy red to blue** (or the reverse) makes an uneven board symmetric: blue's pieces and one-player tiles are replaced by red's, rotated. Blocked and beam-turning squares are left as they are.
 - **Save board** stores the board under a name. It then appears in **New game**, in the editor, in `setup_name` and in the tournament's `--setup`. Saving under the name of another saved board, or over a version changed in another tab, asks first. Built-in boards cannot be replaced. **Delete** removes a saved board.
 - **Start game** asks who plays each side, then opens the game.
 
+- **Use your library:** pieces and tiles from your [library](#pieces-and-tiles) have a dashed border until the board has them. Selecting one only shows what it does; it becomes part of the board (and its JSON) when you place it, or with **Add to board**. If it has since changed in the library, **Update** brings the board's copy up to date, and **Remove** drops one that is no longer used.
+
 The board is kept in the browser tab while you reload or visit a game and come back; it is only stored on the server when you use **Save board**. Saved boards are files, `saved_boards/<name>.json` in the project folder, each holding `{"description", "setup"}`; they can be copied, shared and versioned, and need no restart. Board size, players, piece rules and special spaces are edited under **Advanced: setup JSON**, which is also how to copy a board out, for example into `setups.py`. The editor handles boards up to 30x30.
+
+### Pieces and tiles
+
+**Pieces & tiles** (`/creator`) makes your own pieces and tiles, with a live preview. Start from a blank one, a built-in piece or an example tile.
+
+- **Piece sides:** each of the four sides destroys the piece, blocks the beam, or sends it on in one or more directions (several split it).
+- **Piece firing:** whether it fires, in which directions, and whether it fires after every move of its side or only when it moves, turns or swaps itself.
+- **Piece movement:** which squares it can move to, and whether it can turn, swap, or is royal.
+- **Who may enter a tile:** both players or one player. Each one-player tile belongs to the side you place it for.
+- **Tile functions** run when a piece moves (or swaps) onto the tile or away from it. Each can depend on the piece's type, the way it faces, its owner, and the tile's column and row. It can turn, destroy, transform or change the side of the piece, or of the pieces next to the tile or in its row or column; send the piece elsewhere; give another turn; or win the game.
+
+They are saved as `saved_pieces/<name>.json` and `saved_tiles/<name>.json`. A board gets its own copy of what it uses, so changing or deleting one never affects existing boards and games. Functions are chosen from this list rather than written as code, so a board from someone else cannot run anything on your computer, and the engines can search ahead through them. See [tile types](#tile-types) for the exact rules.
 
 The interface is served from the same origin as the JSON endpoints, so no separate frontend server or CORS configuration is needed.
 
@@ -239,6 +254,12 @@ Lasers fire automatically after each successful move, rotation, or swap by their
 - `DELETE /setups/{name}` with `{"revision"}` deletes a saved board, or returns 409 if it has changed since that revision.
 
 Because these write files, they require `Content-Type: application/json`, a `Host` of `localhost` or an IP address, and no foreign `Origin` (403 otherwise).
+
+### Custom pieces and tiles
+
+- `GET /parts` returns `{"pieces", "tiles", "built_in_pieces", "built_in_royal"}`. Each saved one has `name`, `description`, `definition` (as under `piece_types` or `tile_types` in a setup) and `revision`; pieces also have `royal`.
+- `POST /pieces` or `POST /tiles` with `{"name", "definition", "description"}` (and `royal` for a piece) saves one. Names use lowercase letters, digits and single underscores, up to 32 characters. As with boards, a taken name gives 409 with its `revision`, to send as `replace`.
+- `DELETE /pieces/{name}` or `/tiles/{name}` with `{"revision"}` deletes one. Writing needs the same headers as saving a board.
 
 ### Apply an action
 
@@ -461,14 +482,54 @@ To add a board, add an entry to `SETUPS`; symmetric boards only need red's piece
 
 - `width`, `height`: positive integer board dimensions.
 - `players`: two or more unique player names. `first_player` is optional and defaults to the first.
-- `piece_types`: mapping from arbitrary type names to definitions. `moves` is a list of relative `[dx, dy]` destinations; these are one-step destinations, not ray/path movement. If omitted, pieces can move one square in any of the eight neighboring directions; `[]` makes a piece immobile. `rotate` enables rotation; laser rotations that point off-board are rejected. `fire` marks an automatic laser emitter; all of a player's lasers fire after each successful action in setup order. `swap` enables a Switch action, which trades places with an adjacent piece that is not itself a switch. A `ray_map` has four entries indexed by the direction the incoming beam is travelling in, in the piece's local orientation (so entry 0, a beam travelling north, is a hit on the south face). An entry may be one outgoing direction `0..3`, `null` to stop the ray, or a list of directions to split it into multiple beams. Piece orientation rotates both inputs and outputs. A hit on a piece that is destroyed always stops that beam. `destroy_on_hit` defaults to `true` (for a piece with `fire`, to `[true, true, false, true]`, so a hit on its front, the face it fires from, is absorbed) and may be a boolean or four booleans indexed by local incoming direction; use `false` for a protected face.
+- `piece_types`: mapping from arbitrary type names to definitions. `moves` is a list of relative `[dx, dy]` destinations; these are one-step destinations, not ray/path movement. If omitted, pieces can move one square in any of the eight neighboring directions; `[]` makes a piece immobile. `rotate` enables rotation; laser rotations that point off-board are rejected. `fire` marks an automatic laser emitter; all of a player's lasers fire after each successful action in setup order. `fire_directions` lists where it fires relative to the way it faces (default `[0]`, straight ahead), and `fire_when` is `"always"` (the default) or `"acting"`, to fire only after actions in which the piece itself moved, turned or swapped. A laser may turn as long as one of its beams starts on the board. `symbol` is up to two characters drawn on the piece. `swap` enables a Switch action, which trades places with an adjacent piece that is not itself a switch. A `ray_map` has four entries indexed by the direction the incoming beam is travelling in, in the piece's local orientation (so entry 0, a beam travelling north, is a hit on the south face). An entry may be one outgoing direction `0..3`, `null` to stop the ray, or a list of directions to split it into multiple beams. Piece orientation rotates both inputs and outputs. A hit on a piece that is destroyed always stops that beam. `destroy_on_hit` defaults to `true` (for a piece with `fire`, to `[true, true, false, true]`, so a hit on its front, the face it fires from, is absorbed) and may be a boolean or four booleans indexed by local incoming direction; use `false` for a protected face.
 - `pieces`: unique `id` (generated if omitted), configured `kind`, configured `owner`, in-bounds `x`, `y`, and optional orientation `0..3`. Pieces may not overlap.
-- `spaces`: optional per-cell `blocks_movement`, `ray_map`, `destroy_on_hit`, and `allowed_owners`. A mapped space redirects/absorbs rays; a blocked space stops movement and, without a ray map, stops rays. `allowed_owners` lists which configured player names may enter the space, for both moves and swaps (a swap is refused if either piece would land on a square it may not enter), and other players' pieces may not start on it. Beams pass through it like any empty square. The board shows its owners' initials in the corner. Spaces are otherwise ordinary traversable squares.
+- `spaces`: optional per-cell `blocks_movement`, `ray_map`, `destroy_on_hit`, and `allowed_owners`. A mapped space redirects/absorbs rays; a blocked space stops movement and, without a ray map, stops rays. `allowed_owners` lists which configured player names may enter the space, for both moves and swaps (a swap is refused if either piece would land on a square it may not enter), and other players' pieces may not start on it. Beams pass through it like any empty square. The board shows its owners' initials in the corner. A space with one allowed owner and no `tile` gets the built-in `restricted` tile, so boards from before there were tiles need no change. Spaces are otherwise ordinary traversable squares.
+- `tile_types`: optional mapping from names to [tile types](#tile-types). A space has one with `"tile": name`.
 - `draw_after_quiet_moves`: optional positive integer, default 30. The game is drawn after this many actions in a row, counting every player's moves, rotations and swaps, that destroy no piece.
-- A game is also drawn when the same position with the same player to move occurs for the third time. Pieces of the same type and owner are interchangeable, as are orientations in which a piece behaves the same (a double mirror, switch or splitter turned 180 degrees). An action that destroys the last piece with `fire` on the board draws the game at once (`insufficient-material`), since nothing can be destroyed after that; a capture of the last royal piece in the same action still wins. A state reports `end_reason` (`royal-captured`, `mutual-destruction`, `repetition`, `move-limit`, `insufficient-material`, `engine-error` or `null`) and `quiet_moves`.
+- A game is also drawn when the same position with the same player to move occurs for the third time. Pieces of the same type and owner are interchangeable, as are orientations in which a piece behaves the same (a double mirror, switch or splitter turned 180 degrees). The game is drawn at once (`insufficient-material`) by an action after which no piece has `fire` and no tile on the board can still win the game, destroy a piece or make one that fires. A tile counts only if a piece that sets it off exists or can still be made: one that turns defenders into lasers keeps the game going while there is a defender, or a tile that makes defenders out of another piece on the board. Whether a piece can reach a tile or face the right way there is not considered. Set `insufficient_material_draw` to `false` to turn this rule off, for a board that can be decided some other way, such as by a tile that makes a king change sides; a capture of the last royal piece in the same action still wins. A state reports `end_reason` (`royal-captured`, `mutual-destruction`, `repetition`, `move-limit`, `insufficient-material`, `tile-win`, `engine-error` or `null`) and `quiet_moves`.
 - `royal_piece_types`: optional list of types whose elimination determines a winner. When all such pieces belonging to one player are gone, the sole remaining player with one wins. If all players lose them at once, the game ends without a winner.
 
 The sample mirror, at orientation 0, reflects between its south and west faces (a beam entering from the south leaves west, one entering from the west leaves south), while a hit on its north or east face destroys it. A Defender has one protected absorbing face and three vulnerable faces, and so does a laser: its front, the face it fires from, absorbs beams. A Double Mirror has no vulnerable faces; a Switch is a Double Mirror that can swap with an adjacent non-switch piece. A Splitter reflects and transmits each beam, producing two outputs. Piece face mappings and vulnerabilities rotate with orientation. Ray tracing stops at the board edge, a blocking space, an absorbing piece/space, a destroyed piece, or a ray state that this shot has already traced (loop). Because of the last rule, splitter branches that converge continue as one. Pieces do not obstruct movement unless they occupy the destination; moves do not capture. These are engine defaults and can be adapted by supplying different setup definitions or extending the engine.
+
+### Tile types
+
+```json
+"tile_types": {
+  "forge": {
+    "one_player": true,
+    "symbol": "F",
+    "color": "#6d7a86",
+    "functions": [
+      {
+        "on": "enter",
+        "if": {"kinds": ["mirror"], "orientations": [0, 2], "players": [0], "rows": [4, 7]},
+        "do": [{"effect": "transform", "into": "splitter"}, {"effect": "turn", "by": 1}]
+      }
+    ]
+  }
+},
+"spaces": [{"x": 4, "y": 5, "tile": "forge", "allowed_owners": ["red"]}]
+```
+
+- `one_player`: if true, each space with this tile must name one player in `allowed_owners`; if false, it may not have `allowed_owners`.
+- `on`: `"enter"` or `"leave"`.
+- `if`: all conditions given must hold. `kinds` and `orientations` are about the piece, `players` lists positions in the setup's `players`, and `columns` and `rows` are the first and last one the tile may be in.
+- `do`: effects, in order:
+
+| Effect | Settings |
+|---|---|
+| `turn` | `by` 1 to 3 quarter turns clockwise, or `to` a direction |
+| `destroy` | |
+| `switch_side` | The piece goes to the next player |
+| `transform` | `into` a piece type |
+| `move` | `by` `[dx, dy]` from the tile, with `relative_to` `"board"` or `"piece"` (the way it faces), or `to` `[x, y]`, `"opposite"` (the square rotated 180°) or `"next_tile"` (the next free tile of the type, in reading order) |
+| `extra_turn` | The same player moves again |
+| `win` | The piece's owner wins at once, before lasers fire |
+
+The first four also take `target`: `"piece"` (the default), or the other pieces `"adjacent"` to the tile or in its `"row"` or `"column"`, of `whose` side: `"any"`, `"own"` or `"enemy"`, as seen by the piece that set the tile off.
+
+Details: functions run after the move and before the lasers fire, so a laser that changes sides does not fire for its old owner. The tile that was left goes first. All conditions are judged on the piece as it came. Turning on a tile, starting the game on one, and being sent onto one by another tile do not set it off. A piece is not moved if the square is taken, off the board or forbidden to it. A piece that changes sides on a one-player tile may stay there. Board directions are the same for both sides: use two functions with `players` to push each side its own way. A resolution's `tiles` lists what each effect did.
 
 ## Test
 
@@ -479,4 +540,4 @@ python3 -m unittest discover -s tests/python
 node --test "tests/javascript/*.test.js"
 ```
 
-The JavaScript tests need Node.js 22 or later and nothing else. They load the page scripts from `laserchess/static` into a sandbox, as the browser does; `tests/javascript/load-page-scripts.js` does this for new tests.
+The JavaScript tests need Node.js 22 or later. `tiles.test.js` also runs `python3`, to compare the creator with the real engine. They load the page scripts from `laserchess/static` into a sandbox, as the browser does; `tests/javascript/load-page-scripts.js` does this for new tests.

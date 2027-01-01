@@ -1,0 +1,35 @@
+{
+  "description": "Destroys anything but a king, and all its neighbours.",
+  "definition": {
+    "one_player": false,
+    "functions": [
+      {
+        "on": "enter",
+        "if": {
+          "kinds": [
+            "mirror",
+            "laser",
+            "defender",
+            "double_mirror",
+            "switch",
+            "splitter",
+            "lancer",
+            "prism"
+          ]
+        },
+        "do": [
+          {
+            "effect": "destroy"
+          },
+          {
+            "effect": "destroy",
+            "target": "adjacent",
+            "whose": "any"
+          }
+        ]
+      }
+    ],
+    "symbol": "\u2738",
+    "color": "#35333a"
+  }
+}

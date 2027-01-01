@@ -1,0 +1,23 @@
+{
+  "description": "A king that reaches it wins.",
+  "definition": {
+    "one_player": false,
+    "functions": [
+      {
+        "on": "enter",
+        "if": {
+          "kinds": [
+            "king"
+          ]
+        },
+        "do": [
+          {
+            "effect": "win"
+          }
+        ]
+      }
+    ],
+    "symbol": "\u265b",
+    "color": "#b59a2c"
+  }
+}

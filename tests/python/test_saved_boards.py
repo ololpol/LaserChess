@@ -149,6 +149,46 @@ class StorageTests(SavedBoardCase):
         self.assertEqual([board["name"] for board in saved_boards.list_boards()], ["by-hand"])
 
 
+class LeaderboardTests(SavedBoardCase):
+    def test_engine_games_on_a_saved_board_are_recorded(self):
+        saved_boards.save_board("my-board", self.setup_document)
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.RequestHandlerClass.log_message = lambda *args: None
+        threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+
+        def request(method, path, body=None):
+            connection = HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=20)
+            connection.request(method, path, None if body is None else json.dumps(body), JSON_TYPE)
+            result = json.loads(connection.getresponse().read())
+            connection.close()
+            return result
+
+        def listed(game_id):
+            return next(game["board"] for game in request("GET", "/games")["games"] if game["id"] == game_id)
+
+        engines = {"red": {"type": "engine", "engine": "greedy", "options": {"seed": 1}},
+                   "blue": {"type": "engine", "engine": "random", "options": {"seed": 1}}}
+        with mock.patch.object(server, "STORE", server.GameStore()), mock.patch.dict(server.GAMES, clear=True):
+            # Started as the New game form does, by the board's name.
+            game = request("POST", "/games", {"setup_name": "my-board", "controllers": engines})
+            self.assertEqual(listed(game["id"]), "my-board")
+
+            # A game stored before this was fixed, with the whole board as its name, is repaired when opened.
+            session = server.GAMES[game["id"]]
+            session.board = saved_boards.get_board("my-board")
+            session.save()
+            server.GAMES.clear()
+            self.assertEqual(listed(game["id"]), "my-board")
+
+            while not game["game_over"]:
+                game = request("POST", f"/games/{game['id']}/engine-move", {})["state"]
+            self.assertIsNotNone(game["match_outcome"])
+            [match], _ = server.STORE.load_matches()
+            self.assertEqual((match["game_id"], match["board"]["name"]), (game["id"], "compact-8x8"))
+
+
 class EndpointTests(SavedBoardCase):
     def setUp(self):
         super().setUp()
